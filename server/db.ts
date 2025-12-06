@@ -384,6 +384,12 @@ function normalizePhoneNumber(phone?: string | null) {
 async function maybeUploadAvatar(avatar?: string | null) {
   if (!avatar) return null;
   if (avatar.startsWith("http")) return avatar;
+
+  if (!ENV.forgeApiUrl || !ENV.forgeApiKey) {
+    console.warn("[Users] Storage não configurado. Avatar será ignorado.");
+    return null;
+  }
+
   const base64Match = avatar.match(/^data:(.+);base64,(.+)$/);
   if (!base64Match) {
     return avatar;
@@ -396,8 +402,8 @@ async function maybeUploadAvatar(avatar?: string | null) {
     const { url } = await storagePut(key, buffer, mime);
     return url;
   } catch (error) {
-    console.warn("[Users] Falha ao enviar avatar, usando data-url local", error);
-    return avatar;
+    console.warn("[Users] Falha ao enviar avatar ao storage. Ignorando imagem.", error);
+    return null;
   }
 }
 
