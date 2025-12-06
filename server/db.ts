@@ -20,6 +20,7 @@ import { ENV } from './_core/env';
 import { normalizeText } from '../shared/textUtils';
 import { randomUUID } from "crypto";
 import { storagePut } from "./storage";
+import { uploadAvatarToSupabase } from "./_core/supabaseStorage";
 import { getSupabaseAdminClient } from "./_core/supabaseAdmin";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -384,17 +385,24 @@ function normalizePhoneNumber(phone?: string | null) {
 async function maybeUploadAvatar(avatar?: string | null) {
   if (!avatar) return null;
   if (avatar.startsWith("http")) return avatar;
-
-  if (!ENV.forgeApiUrl || !ENV.forgeApiKey) {
-    console.warn("[Users] Storage não configurado. Avatar será ignorado.");
-    return null;
-  }
-
   const base64Match = avatar.match(/^data:(.+);base64,(.+)$/);
   if (!base64Match) {
     return avatar;
   }
   const [, mime, data] = base64Match;
+
+  // Prioriza Supabase Storage
+  const supabaseUrl = await uploadAvatarToSupabase(data, mime);
+  if (supabaseUrl) {
+    return supabaseUrl;
+  }
+
+  // Fallback para o antigo storage proxy, se estiver disponível
+  if (!ENV.forgeApiUrl || !ENV.forgeApiKey) {
+    console.warn("[Users] Nenhum storage configurado. Avatar será ignorado.");
+    return null;
+  }
+
   try {
     const buffer = Buffer.from(data, "base64");
     const extension = mime.split("/")[1] ?? "png";
@@ -402,7 +410,7 @@ async function maybeUploadAvatar(avatar?: string | null) {
     const { url } = await storagePut(key, buffer, mime);
     return url;
   } catch (error) {
-    console.warn("[Users] Falha ao enviar avatar ao storage. Ignorando imagem.", error);
+    console.warn("[Users] Falha ao enviar avatar ao storage proxy. Ignorando imagem.", error);
     return null;
   }
 }
