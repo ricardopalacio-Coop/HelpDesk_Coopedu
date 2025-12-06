@@ -34,7 +34,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Plus, Search, UserRound, Eye, Edit2, Trash2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 const userFormSchema = z.object({
   id: z.number().optional(),
@@ -61,33 +60,8 @@ function formatPhone(phone?: string | null) {
 }
 
 const toUpper = (value?: string | null) => value?.toUpperCase() ?? "-";
-
-const profileColorMap: Record<string, string> = {
-  ADMINISTRADOR: "bg-red-500/20 text-red-100",
-  ADMIN: "bg-red-500/20 text-red-100",
-  GERENTE: "bg-amber-500/20 text-amber-100",
-  ATENDENTE: "bg-emerald-500/20 text-emerald-100",
-  "USUÁRIO": "bg-slate-500/20 text-slate-100",
-  USUARIO: "bg-slate-500/20 text-slate-100",
-};
-
-const departmentColorClasses: string[] = [
-  "bg-sky-500/20 text-sky-100",
-  "bg-fuchsia-500/20 text-fuchsia-100",
-  "bg-indigo-500/20 text-indigo-100",
-  "bg-emerald-500/20 text-emerald-100",
-  "bg-amber-500/20 text-amber-100",
-  "bg-rose-500/20 text-rose-100",
-  "bg-cyan-500/20 text-cyan-100",
-];
-
-const getDepartmentColor = (departmentName?: string | null) => {
-  if (!departmentName) return "bg-white/20 text-white";
-  const index =
-    departmentName.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0) %
-    departmentColorClasses.length;
-  return departmentColorClasses[index];
-};
+const highlightBadgeClass =
+  "border border-blue-200 bg-blue-50 text-blue-900 uppercase tracking-wide font-semibold";
 
 async function fileToDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
@@ -109,6 +83,8 @@ export default function Usuarios() {
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
   const [postCreateModalOpen, setPostCreateModalOpen] = useState(false);
   const [lastCreatedNickname, setLastCreatedNickname] = useState<string | null>(null);
+  const [confirmEditOpen, setConfirmEditOpen] = useState(false);
+  const [pendingEditValues, setPendingEditValues] = useState<UserFormValues | null>(null);
   const getFriendlyErrorMessage = (message?: string) => {
     if (!message) return "Ocorreu um erro. Tente novamente.";
     const map: Record<string, string> = {
@@ -135,6 +111,14 @@ export default function Usuarios() {
   const profileTypesQuery = trpc.users.profileTypes.useQuery();
   const departmentsQuery = trpc.departments.list.useQuery();
 
+  const handleEmailError = (message?: string) => {
+    if (message?.includes("EMAIL_IN_USE")) {
+      form.setError("email", {
+        message: "Este e-mail já está cadastrado para outro usuário.",
+      });
+    }
+  };
+
   const createUserMutation = trpc.users.create.useMutation({
     onSuccess: (created) => {
       setLastCreatedNickname(created?.nickname ?? created?.fullName ?? "Usuário");
@@ -146,6 +130,7 @@ export default function Usuarios() {
       usersQuery.refetch();
     },
     onError: (error) => {
+      handleEmailError(error.message);
       toast({
         title: "Erro ao cadastrar usuário",
         description: getFriendlyErrorMessage(error.message),
@@ -161,9 +146,12 @@ export default function Usuarios() {
         description: "As informações foram sincronizadas.",
       });
       usersQuery.refetch();
+      setPendingEditValues(null);
+      setConfirmEditOpen(false);
       setIsDialogOpen(false);
     },
     onError: (error) => {
+      handleEmailError(error.message);
       toast({
         title: "Erro ao atualizar usuário",
         description: getFriendlyErrorMessage(error.message),
@@ -258,6 +246,15 @@ export default function Usuarios() {
       return;
     }
     createUserMutation.mutate(payload);
+  };
+
+  const handleFormSubmission = (values: UserFormValues) => {
+    if (values.id) {
+      setPendingEditValues(values);
+      setConfirmEditOpen(true);
+      return;
+    }
+    createUserMutation.mutate(values);
   };
 
   const handleAvatarChange = async (file: File | null) => {
@@ -414,22 +411,15 @@ export default function Usuarios() {
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>{toUpper(user.email)}</TableCell>
+                      <TableCell className="font-semibold text-slate-900">
+                        {toUpper(user.email)}
+                      </TableCell>
                       <TableCell>{formatPhone(user.phone)}</TableCell>
                       <TableCell>
-                        <Badge className={cn("border-none", getDepartmentColor(user.departmentName))}>
-                          {toUpper(user.departmentName)}
-                        </Badge>
+                        <Badge className={highlightBadgeClass}>{toUpper(user.departmentName)}</Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          className={cn(
-                            "border-none",
-                            profileColorMap[toUpper(user.profileName)] ?? "bg-white/20 text-white"
-                          )}
-                        >
-                          {toUpper(user.profileName)}
-                        </Badge>
+                        <Badge className={highlightBadgeClass}>{toUpper(user.profileName)}</Badge>
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -532,7 +522,7 @@ export default function Usuarios() {
           </DialogHeader>
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <form onSubmit={form.handleSubmit(handleFormSubmission)} className="space-y-4">
               <div className="flex flex-col gap-6 md:flex-row">
                 <FormField
                   control={form.control}
@@ -732,6 +722,39 @@ export default function Usuarios() {
               }}
             >
               Sim
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmEditOpen} onOpenChange={setConfirmEditOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar edição</AlertDialogTitle>
+            <AlertDialogDescription>
+              Deseja salvar as alterações para {toUpper(pendingEditValues?.fullName)}?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                setConfirmEditOpen(false);
+                setPendingEditValues(null);
+              }}
+            >
+              Não
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingEditValues?.id) {
+                  updateUserMutation.mutate({
+                    ...pendingEditValues,
+                    id: pendingEditValues.id,
+                  });
+                }
+              }}
+            >
+              Sim, salvar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -21,6 +21,7 @@ import { normalizeText } from '../shared/textUtils';
 import { randomUUID } from "crypto";
 import { storagePut } from "./storage";
 import { uploadAvatarToSupabase } from "./_core/supabaseStorage";
+import { disableSupabaseAdmin } from "./_core/supabaseAdmin";
 import { getSupabaseAdminClient } from "./_core/supabaseAdmin";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -292,8 +293,15 @@ async function syncSupabaseUsersToDatabase() {
       }
       page += 1;
     }
-  } catch (error) {
-    console.error("[Users Sync] Unexpected error:", error);
+  } catch (error: any) {
+    if (error?.status === 401) {
+      console.warn(
+        "[Users Sync] Não foi possível acessar o Supabase Admin. Verifique se a Service Role Key foi configurada."
+      );
+      disableSupabaseAdmin("Credenciais inválidas para Supabase Admin API.");
+    } else {
+      console.error("[Users Sync] Unexpected error:", error);
+    }
   } finally {
     supabaseSyncApplied = true;
   }
@@ -693,8 +701,15 @@ export async function updateSystemUser(id: number, input: UserInput) {
       },
     });
     if (error) {
-      console.error("[Users] Failed to update Supabase user:", error);
-      throw new Error("SUPABASE_SYNC_FAILED");
+      if ((error as any)?.status === 401) {
+        disableSupabaseAdmin("Credenciais inválidas ao atualizar usuário no Supabase.");
+        console.warn(
+          "[Users] Supabase rejeitou a credencial ao atualizar o usuário. Alterações foram aplicadas somente no banco local."
+        );
+      } else {
+        console.error("[Users] Failed to update Supabase user:", error);
+        throw new Error("SUPABASE_SYNC_FAILED");
+      }
     }
   }
 
@@ -727,7 +742,13 @@ export async function deleteSystemUser(id: number) {
 
   if (hasSupabaseAdmin() && target?.openId && !target.openId.startsWith("local-")) {
     const supabase = getSupabaseAdminClient();
-    await supabase!.auth.admin.deleteUser(target.openId).catch(() => null);
+    await supabase!.auth.admin.deleteUser(target.openId).catch((err: any) => {
+      if (err?.status === 401) {
+        disableSupabaseAdmin("Credenciais inválidas ao remover usuário do Supabase.");
+      } else {
+        console.warn("[Users] Falha ao remover usuário no Supabase:", err);
+      }
+    });
   }
 }
 

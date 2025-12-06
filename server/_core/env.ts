@@ -1,3 +1,10 @@
+const supabaseServiceKey =
+  process.env.SUPABASE_SERVICE_KEY ??
+  process.env.SUPABASE_SERVICE_ROLE_KEY ??
+  process.env.SUPABASE_SERVICE_ROLE ??
+  process.env.SERVICE_ROLE_KEY ??
+  "";
+
 export const ENV = {
   appId: process.env.VITE_APP_ID ?? "",
   cookieSecret: process.env.JWT_SECRET ?? "",
@@ -8,5 +15,6 @@ export const ENV = {
   forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
   forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
   supabaseUrl: process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? "",
-  supabaseServiceKey: process.env.SUPABASE_SERVICE_KEY ?? "",
+  supabaseServiceKey,
+  supabaseStorageBucket: process.env.SUPABASE_STORAGE_BUCKET ?? "avatars",
 };
