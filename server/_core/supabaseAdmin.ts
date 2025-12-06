@@ -3,7 +3,7 @@ import { ENV } from "./env";
 
 let adminClient: SupabaseClient | null = null;
 
-export function getSupabaseAdminClient() {
+export function getSupabaseAdminClient(): SupabaseClient | null {
   if (adminClient) return adminClient;
   if (!ENV.supabaseUrl || !ENV.supabaseServiceKey) {
     return null;

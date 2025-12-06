@@ -339,6 +339,11 @@ const coerceRole = (role?: string | null): InsertUser["role"] => {
   return "user";
 };
 
+function hasSupabaseAdmin(): boolean {
+  const client = getSupabaseAdminClient();
+  return Boolean(client && ENV.supabaseUrl && ENV.supabaseServiceKey);
+}
+
 function buildUserConditions(filters: Partial<UserFilters>) {
   const clauses = [];
 
@@ -546,12 +551,13 @@ export async function createSystemUser(input: UserInput) {
   const avatarUrl = await maybeUploadAvatar(input.avatar);
   const nickname = resolveNickname(input.fullName, input.nickname);
 
-  const supabase = getSupabaseAdminClient();
   let supabaseUserId: string | null = null;
+  const hasSupabase = hasSupabaseAdmin();
 
-  if (supabase) {
+  if (hasSupabase) {
+    const supabase = getSupabaseAdminClient();
     try {
-      const { data, error } = await supabase.auth.admin.inviteUserByEmail(
+      const { data, error } = await supabase!.auth.admin.inviteUserByEmail(
         normalizedEmail,
         {
           data: {
@@ -580,11 +586,13 @@ export async function createSystemUser(input: UserInput) {
       if (error instanceof Error && error.message === "EMAIL_IN_USE") {
         throw error;
       }
-      console.error("[Users] Failed to create Supabase user:", error);
-      throw new Error("SUPABASE_SYNC_FAILED");
+      console.warn("[Users] Failed to create Supabase user, falling back to local user:", error);
     }
   } else {
     console.warn("[Users] Supabase admin credentials missing, creating local user only.");
+  }
+
+  if (!supabaseUserId) {
     supabaseUserId = `local-${randomUUID()}`;
   }
 
@@ -616,9 +624,9 @@ export async function createSystemUser(input: UserInput) {
       updatedAt: now,
     });
   } catch (error) {
-    const supabaseClient = getSupabaseAdminClient();
-    if (supabaseClient && supabaseUserId && supabaseUserId.startsWith("local-") === false) {
-      await supabaseClient.auth.admin.deleteUser(supabaseUserId).catch(() => null);
+    if (hasSupabase && supabaseUserId && !supabaseUserId.startsWith("local-")) {
+      const supabase = getSupabaseAdminClient();
+      await supabase!.auth.admin.deleteUser(supabaseUserId).catch(() => null);
     }
     throw error;
   }
@@ -657,9 +665,9 @@ export async function updateSystemUser(id: number, input: UserInput) {
     : await maybeUploadAvatar(input.avatar);
   const nickname = resolveNickname(input.fullName, input.nickname);
 
-  const supabase = getSupabaseAdminClient();
-  if (supabase && current.openId && !current.openId.startsWith("local-")) {
-    const { error } = await supabase.auth.admin.updateUserById(current.openId, {
+  if (hasSupabaseAdmin() && current.openId && !current.openId.startsWith("local-")) {
+    const supabase = getSupabaseAdminClient();
+    const { error } = await supabase!.auth.admin.updateUserById(current.openId, {
       email: normalizedEmail,
       user_metadata: {
         fullName: input.fullName,
@@ -703,9 +711,9 @@ export async function deleteSystemUser(id: number) {
 
   await db.delete(users).where(eq(users.id, id));
 
-  const supabase = getSupabaseAdminClient();
-  if (supabase && target?.openId && !target.openId.startsWith("local-")) {
-    await supabase.auth.admin.deleteUser(target.openId).catch(() => null);
+  if (hasSupabaseAdmin() && target?.openId && !target.openId.startsWith("local-")) {
+    const supabase = getSupabaseAdminClient();
+    await supabase!.auth.admin.deleteUser(target.openId).catch(() => null);
   }
 }
 
