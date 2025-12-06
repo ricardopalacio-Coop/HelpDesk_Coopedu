@@ -79,7 +79,7 @@ const navigation = [
   {
     name: "Configurações",
     icon: Settings,
-    roles: ["admin"],
+    roles: ["admin", "atendente"],
     submenu: [
       {
         name: "Usuários",

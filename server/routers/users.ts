@@ -37,10 +37,8 @@ const userFormSchema = z.object({
   avatar: avatarSchema,
 });
 
-const ensureAdmin = (role: string | null | undefined) => {
-  if (role !== "admin") {
-    throw new Error("Apenas administradores podem executar esta ação");
-  }
+const hasUserManagementPermission = (role: string | null | undefined) => {
+  return role === "admin" || role === "atendente";
 };
 
 export const usersRouter = router({
@@ -63,14 +61,18 @@ export const usersRouter = router({
   create: protectedProcedure
     .input(userFormSchema)
     .mutation(async ({ input, ctx }) => {
-      ensureAdmin(ctx.user?.role);
+      if (!hasUserManagementPermission(ctx.user?.role)) {
+        throw new Error("Apenas perfis autorizados podem criar usuários");
+      }
       return await db.createSystemUser(input);
     }),
 
   update: protectedProcedure
     .input(userFormSchema.extend({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
-      ensureAdmin(ctx.user?.role);
+      if (!hasUserManagementPermission(ctx.user?.role)) {
+        throw new Error("Apenas perfis autorizados podem atualizar usuários");
+      }
       const { id, ...data } = input;
       return await db.updateSystemUser(id, data);
     }),
@@ -78,7 +80,9 @@ export const usersRouter = router({
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
-      ensureAdmin(ctx.user?.role);
+      if (!hasUserManagementPermission(ctx.user?.role)) {
+        throw new Error("Apenas perfis autorizados podem excluir usuários");
+      }
       await db.deleteSystemUser(input.id);
       return { success: true };
     }),
