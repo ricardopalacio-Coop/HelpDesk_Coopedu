@@ -62,6 +62,27 @@ function formatPhone(phone?: string | null) {
 const toUpper = (value?: string | null) => value?.toUpperCase() ?? "-";
 const highlightBadgeClass =
   "border border-blue-200 bg-blue-50 text-blue-900 uppercase tracking-wide font-semibold";
+const departmentPalette = [
+  { bg: "bg-emerald-50", text: "text-emerald-900", border: "border-emerald-200" },
+  { bg: "bg-amber-50", text: "text-amber-900", border: "border-amber-200" },
+  { bg: "bg-sky-50", text: "text-sky-900", border: "border-sky-200" },
+  { bg: "bg-violet-50", text: "text-violet-900", border: "border-violet-200" },
+  { bg: "bg-rose-50", text: "text-rose-900", border: "border-rose-200" },
+  { bg: "bg-lime-50", text: "text-lime-900", border: "border-lime-200" },
+  { bg: "bg-orange-50", text: "text-orange-900", border: "border-orange-200" },
+  { bg: "bg-cyan-50", text: "text-cyan-900", border: "border-cyan-200" },
+];
+const getDepartmentBadgeClass = (departmentId?: number | null) => {
+  if (!departmentId) {
+    return "border border-slate-200 bg-slate-50 text-slate-800 uppercase tracking-wide font-semibold";
+  }
+  const color = departmentPalette[(departmentId - 1) % departmentPalette.length];
+  return `border ${color.border} ${color.bg} ${color.text} uppercase tracking-wide font-semibold`;
+};
+const getEmailStatusBadgeClass = (isVerified?: boolean) =>
+  isVerified
+    ? "border border-emerald-200 bg-emerald-50 text-emerald-900 uppercase tracking-wide font-semibold"
+    : "border border-rose-300 bg-rose-50 text-rose-900 uppercase tracking-wide font-semibold";
 
 async function fileToDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
@@ -365,6 +386,7 @@ export default function Usuarios() {
                     <TableHead>Usuário</TableHead>
                     <TableHead>E-mail</TableHead>
                     <TableHead>Telefone</TableHead>
+                    <TableHead>Status</TableHead>
                     <TableHead>Departamento</TableHead>
                     <TableHead>Perfil</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
@@ -373,7 +395,7 @@ export default function Usuarios() {
                 <TableBody>
                   {usersQuery.isLoading && (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center">
+                      <TableCell colSpan={7} className="text-center">
                         <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
                           <Loader2 className="h-4 w-4 animate-spin" />
                           Carregando usuários...
@@ -416,7 +438,14 @@ export default function Usuarios() {
                       </TableCell>
                       <TableCell>{formatPhone(user.phone)}</TableCell>
                       <TableCell>
-                        <Badge className={highlightBadgeClass}>{toUpper(user.departmentName)}</Badge>
+                        <Badge className={getEmailStatusBadgeClass(user.isEmailVerified)}>
+                          {user.isEmailVerified ? "validado" : "não validado"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge className={getDepartmentBadgeClass(user.departmentId)}>
+                          {toUpper(user.departmentName)}
+                        </Badge>
                       </TableCell>
                       <TableCell>
                         <Badge className={highlightBadgeClass}>{toUpper(user.profileName)}</Badge>
@@ -798,8 +827,16 @@ export default function Usuarios() {
                   <p className="font-medium">{formatPhone(user.phone)}</p>
                 </div>
                 <div>
+                  <p className="text-sm text-muted-foreground">Status</p>
+                  <Badge className={getEmailStatusBadgeClass(user.isEmailVerified)}>
+                    {user.isEmailVerified ? "validado" : "não validado"}
+                  </Badge>
+                </div>
+                <div>
                   <p className="text-sm text-muted-foreground">Departamento</p>
-                  <p className="font-medium">{toUpper(user.departmentName)}</p>
+                  <Badge className={getDepartmentBadgeClass(user.departmentId)}>
+                    {toUpper(user.departmentName)}
+                  </Badge>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Perfil</p>

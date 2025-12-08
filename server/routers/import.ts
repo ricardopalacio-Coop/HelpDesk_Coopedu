@@ -28,7 +28,7 @@ export const importRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       // Apenas admin pode importar
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "Apenas administradores podem importar dados",
@@ -64,7 +64,7 @@ export const importRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       // Apenas admin pode importar
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "Apenas administradores podem importar dados",

@@ -17,17 +17,19 @@ export const ticketsRouter = router({
       ]).optional(),
       departmentId: z.number().optional(),
       cooperadoId: z.number().optional(),
+      page: z.number().int().min(1).optional(),
+      pageSize: z.number().int().min(1).max(200).optional(),
     }).optional())
     .query(async ({ input, ctx }) => {
       const filters: any = { ...input };
       
       // RBAC: Atendentes veem apenas seus tickets
-      if (ctx.user.role === "atendente") {
+      if ((ctx.profileRole || ctx.user.role) === "atendente") {
         filters.assignedTo = ctx.user.id;
       }
       
       // RBAC: Gerentes veem tickets de seu departamento
-      if (ctx.user.role === "gerente") {
+      if ((ctx.profileRole || ctx.user.role) === "gerente") {
         const profile = await db.getProfileByUserId(ctx.user.id);
         if (profile?.departmentId) {
           filters.departmentId = profile.departmentId;
@@ -46,11 +48,11 @@ export const ticketsRouter = router({
       if (!ticket) return null;
       
       // RBAC: Verificar permissão
-      if (ctx.user.role === "atendente" && ticket.assignedTo !== ctx.user.id) {
+      if ((ctx.profileRole || ctx.user.role) === "atendente" && ticket.assignedTo !== ctx.user.id) {
         throw new Error("Acesso negado: você não tem permissão para ver este ticket");
       }
       
-      if (ctx.user.role === "gerente") {
+      if ((ctx.profileRole || ctx.user.role) === "gerente") {
         const profile = await db.getProfileByUserId(ctx.user.id);
         if (profile?.departmentId !== ticket.currentDepartmentId) {
           throw new Error("Acesso negado: este ticket não pertence ao seu departamento");
@@ -154,7 +156,7 @@ export const ticketsRouter = router({
       const { id, assignedTo, comment } = input;
       
       // Apenas gerentes e admins podem atribuir
-      if (ctx.user.role === "atendente") {
+      if ((ctx.profileRole || ctx.user.role) === "atendente") {
         throw new Error("Acesso negado: apenas gerentes e administradores podem atribuir tickets");
       }
       
@@ -186,7 +188,7 @@ export const ticketsRouter = router({
       const { id, departmentId, comment } = input;
       
       // Apenas gerentes e admins podem remanejar
-      if (ctx.user.role === "atendente") {
+      if ((ctx.profileRole || ctx.user.role) === "atendente") {
         throw new Error("Acesso negado: apenas gerentes e administradores podem remanejar tickets");
       }
       

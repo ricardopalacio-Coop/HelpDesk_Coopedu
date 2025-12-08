@@ -37,8 +37,9 @@ const userFormSchema = z.object({
   avatar: avatarSchema,
 });
 
-const ensureAdmin = (role: string | null | undefined) => {
-  if (role !== "admin") {
+const ensureAdmin = (profileRole: string | null | undefined, userRole: string | null | undefined) => {
+  const effectiveRole = profileRole || userRole;
+  if (effectiveRole !== "admin") {
     throw new Error("Apenas administradores podem executar esta ação");
   }
 };
@@ -63,14 +64,14 @@ export const usersRouter = router({
   create: protectedProcedure
     .input(userFormSchema)
     .mutation(async ({ input, ctx }) => {
-      ensureAdmin(ctx.user?.role);
+      ensureAdmin(ctx.profileRole, ctx.user?.role);
       return await db.createSystemUser(input);
     }),
 
   update: protectedProcedure
     .input(userFormSchema.extend({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
-      ensureAdmin(ctx.user?.role);
+      ensureAdmin(ctx.profileRole, ctx.user?.role);
       const { id, ...data } = input;
       return await db.updateSystemUser(id, data);
     }),
@@ -78,7 +79,7 @@ export const usersRouter = router({
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
-      ensureAdmin(ctx.user?.role);
+      ensureAdmin(ctx.profileRole, ctx.user?.role);
       await db.deleteSystemUser(input.id);
       return { success: true };
     }),

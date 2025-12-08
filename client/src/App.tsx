@@ -23,6 +23,7 @@ import SettingsMensagensAutomaticas from "@/pages/settings/MensagensAutomaticas"
 import SettingsPerfilUsuario from "@/pages/settings/PerfilUsuario";
 import SettingsTiposAtendimentos from "@/pages/settings/TiposAtendimentos";
 import SettingsUsuarios from "@/pages/settings/Usuarios";
+import ValidarAcesso from "@/pages/ValidarAcesso";
 import NotFound from "@/pages/NotFound";
 
 interface RouteDefinition {
@@ -33,6 +34,7 @@ interface RouteDefinition {
 const publicRoutes: RouteDefinition[] = [
   { path: "/auth", component: Login },
   { path: "/login", component: Login },
+  { path: "/validar-acesso", component: ValidarAcesso },
 ];
 
 const protectedRoutes: RouteDefinition[] = [

@@ -8,16 +8,19 @@ export const whatsappRouter = router({
   getStatus: protectedProcedure
     .query(async ({ ctx }) => {
       // Apenas administradores podem ver status
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem gerenciar WhatsApp");
       }
       
       const status = whatsappService.getConnectionStatus();
       const qrCode = whatsappService.getCurrentQRCode();
+      const health = whatsappService.getWhatsappHealth();
       
       return {
         status,
         qrCode,
+        enabled: health.enabled,
+        lastError: health.lastError,
       };
     }),
 
@@ -25,7 +28,7 @@ export const whatsappRouter = router({
   initialize: protectedProcedure
     .mutation(async ({ ctx }) => {
       // Apenas administradores podem inicializar
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem gerenciar WhatsApp");
       }
       
@@ -38,7 +41,7 @@ export const whatsappRouter = router({
   disconnect: protectedProcedure
     .mutation(async ({ ctx }) => {
       // Apenas administradores podem desconectar
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem gerenciar WhatsApp");
       }
       
@@ -63,7 +66,7 @@ export const whatsappRouter = router({
       }
       
       // Verificar permissão RBAC
-      if (ctx.user.role === "atendente" && ticket.assignedTo !== ctx.user.id) {
+      if ((ctx.profileRole || ctx.user.role) === "atendente" && ticket.assignedTo !== ctx.user.id) {
         throw new Error("Acesso negado: você não tem permissão para este ticket");
       }
       

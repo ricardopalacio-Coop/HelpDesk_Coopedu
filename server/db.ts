@@ -23,6 +23,7 @@ import { storagePut } from "./storage";
 import { uploadAvatarToSupabase } from "./_core/supabaseStorage";
 import { disableSupabaseAdmin } from "./_core/supabaseAdmin";
 import { getSupabaseAdminClient } from "./_core/supabaseAdmin";
+import { logger } from "./_core/logger";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 type DatabaseInstance = NonNullable<Awaited<ReturnType<typeof getDb>>>;
@@ -38,6 +39,9 @@ async function ensureMigrations(connectionString: string) {
     ENV.isProduction &&
     process.env.RUN_MIGRATIONS_ON_START !== "true"
   ) {
+    logger.info(
+      "[Database] Skipping migrations in production (set RUN_MIGRATIONS_ON_START=true to enable)."
+    );
     migrationsApplied = true;
     return;
   }
@@ -50,9 +54,9 @@ async function ensureMigrations(connectionString: string) {
     });
     await connection.end();
     migrationsApplied = true;
-    console.log("[Database] Migrations executed successfully");
+    logger.info("[Database] Migrations executed successfully");
   } catch (error) {
-    console.error("[Database] Failed to run migrations:", error);
+    logger.error("[Database] Failed to run migrations", { error: (error as Error)?.message });
   }
 }
 
@@ -64,7 +68,7 @@ export async function getDb() {
       _db = drizzle(process.env.DATABASE_URL);
       await syncSupabaseUsersToDatabase();
     } catch (error) {
-      console.warn("[Database] Failed to connect:", error);
+      logger.warn("[Database] Failed to connect", { error: (error as Error)?.message });
       _db = null;
     }
   }
@@ -82,7 +86,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 
   const db = await getDb();
   if (!db) {
-    console.warn("[Database] Cannot upsert user: database not available");
+    logger.warn("[Database] Cannot upsert user: database not available");
     return;
   }
 
@@ -129,7 +133,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       set: updateSet,
     });
   } catch (error) {
-    console.error("[Database] Failed to upsert user:", error);
+    logger.error("[Database] Failed to upsert user", { error: (error as Error)?.message });
     throw error;
   }
 }
@@ -137,11 +141,23 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 export async function getUserByOpenId(openId: string) {
   const db = await getDb();
   if (!db) {
-    console.warn("[Database] Cannot get user: database not available");
+    logger.warn("[Database] Cannot get user: database not available");
     return undefined;
   }
 
   const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function getUserByEmail(email: string) {
+  const db = await getDb();
+  if (!db) {
+    logger.warn("[Database] Cannot get user: database not available");
+    return undefined;
+  }
+
+  const result = await db.select().from(users).where(eq(users.email, email)).limit(1);
 
   return result.length > 0 ? result[0] : undefined;
 }
@@ -332,6 +348,10 @@ type UserInput = {
 
 const DEFAULT_PAGE_SIZE = 10;
 const ALLOWED_ROLES: InsertUser["role"][] = ["admin", "gerente", "atendente", "user"];
+const DEFAULT_LIST_PAGE_SIZE = 50;
+const MAX_LIST_PAGE_SIZE = 200;
+const IMPORT_FAILURE_THRESHOLD = 0.05; // 5% de falhas aborta e faz rollback
+const TICKET_PROTOCOL_MAX_RETRIES = 5;
 
 const resolveNickname = (fullName: string, nickname?: string | null) => {
   if (nickname && nickname.trim().length > 0) {
@@ -438,6 +458,7 @@ function mapUserRow(row: any) {
     profileName: row.profileName,
     profileRole: row.profileRole,
     avatarUrl: row.avatarUrl,
+    isEmailVerified: row.isEmailVerified ?? false,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -483,6 +504,7 @@ export async function listSystemUsers(filters: Partial<UserFilters>) {
       profileName: userProfileTypes.name,
       profileRole: userProfileTypes.role,
       avatarUrl: profiles.avatarUrl,
+      isEmailVerified: users.isEmailVerified,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
     })
@@ -536,6 +558,7 @@ export async function getSystemUserById(id: number) {
       profileName: userProfileTypes.name,
       profileRole: userProfileTypes.role,
       avatarUrl: profiles.avatarUrl,
+      isEmailVerified: users.isEmailVerified,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
     })
@@ -570,8 +593,13 @@ export async function createSystemUser(input: UserInput) {
   }
 
   const now = new Date();
+  const normalizedPhone = normalizePhoneNumber(input.phone);
   const avatarUrl = await maybeUploadAvatar(input.avatar);
   const nickname = resolveNickname(input.fullName, input.nickname);
+  const redirectBase = ENV.appBaseUrl?.replace(/\/$/, "") || "http://localhost:3001";
+  const redirectTo = `${redirectBase}/validar-acesso?name=${encodeURIComponent(
+    input.fullName
+  )}&profile=${encodeURIComponent(profileType.name)}`;
 
   let supabaseUserId: string | null = null;
   const hasSupabase = hasSupabaseAdmin();
@@ -582,14 +610,17 @@ export async function createSystemUser(input: UserInput) {
       const { data, error } = await supabase!.auth.admin.inviteUserByEmail(
         normalizedEmail,
         {
+          phone: normalizedPhone ?? undefined,
           data: {
             fullName: input.fullName,
             nickname,
-            phone: input.phone ?? null,
+            phone: normalizedPhone ?? null,
             departmentId: input.departmentId ?? null,
             profileTypeId: input.profileTypeId,
+            profileName: profileType.name,
             avatarUrl,
           },
+          redirectTo,
         }
       );
 
@@ -636,7 +667,7 @@ export async function createSystemUser(input: UserInput) {
       userId: insertId,
       fullName: normalizeText(input.fullName),
       nickname: normalizeText(nickname),
-      phone: normalizePhoneNumber(input.phone),
+      phone: normalizedPhone,
       departmentId: input.departmentId ?? null,
       avatarUrl,
       profileTypeId: input.profileTypeId,
@@ -686,15 +717,17 @@ export async function updateSystemUser(id: number, input: UserInput) {
     ? current.avatarUrl
     : await maybeUploadAvatar(input.avatar);
   const nickname = resolveNickname(input.fullName, input.nickname);
+  const normalizedPhone = normalizePhoneNumber(input.phone);
 
   if (hasSupabaseAdmin() && current.openId && !current.openId.startsWith("local-")) {
     const supabase = getSupabaseAdminClient();
     const { error } = await supabase!.auth.admin.updateUserById(current.openId, {
       email: normalizedEmail,
+      phone: normalizedPhone ?? undefined,
       user_metadata: {
         fullName: input.fullName,
         nickname,
-        phone: input.phone ?? null,
+        phone: normalizedPhone ?? null,
         departmentId: input.departmentId ?? null,
         profileTypeId: input.profileTypeId,
         avatarUrl,
@@ -723,7 +756,7 @@ export async function updateSystemUser(id: number, input: UserInput) {
   await db.update(profiles).set({
     fullName: normalizeText(input.fullName),
     nickname: normalizeText(nickname),
-    phone: normalizePhoneNumber(input.phone),
+    phone: normalizedPhone,
     departmentId: input.departmentId ?? null,
     avatarUrl,
     profileTypeId: input.profileTypeId,
@@ -750,6 +783,15 @@ export async function deleteSystemUser(id: number) {
       }
     });
   }
+}
+
+export async function markEmailVerified(userId: number) {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(users)
+    .set({ isEmailVerified: true, updatedAt: new Date() })
+    .where(eq(users.id, userId));
 }
 
 // ============================================================================
@@ -822,10 +864,18 @@ export async function toggleDepartmentStatus(id: number) {
 // COOPERADOS
 // ============================================================================
 
-export async function getAllCooperados(filters?: { status?: string; search?: string }) {
+export async function getAllCooperados(filters?: {
+  status?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}) {
   const db = await getDb();
   if (!db) return [];
   
+  const page = Math.max(filters?.page ?? 1, 1);
+  const pageSize = Math.min(Math.max(filters?.pageSize ?? DEFAULT_LIST_PAGE_SIZE, 1), MAX_LIST_PAGE_SIZE);
+
   let query = db.select().from(cooperados);
   
   const conditions = [];
@@ -842,7 +892,10 @@ export async function getAllCooperados(filters?: { status?: string; search?: str
     query = query.where(and(...conditions)) as any;
   }
   
-  return await query.orderBy(desc(cooperados.createdAt));
+  return await query
+    .orderBy(desc(cooperados.createdAt))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
 }
 
 export async function getCooperadoById(id: number) {
@@ -954,10 +1007,18 @@ export async function upsertCooperadoBankData(data: InsertCooperadoBankData) {
 // CONTRATOS
 // ============================================================================
 
-export async function getAllContracts(filters?: { status?: string; cooperadoId?: number }) {
+export async function getAllContracts(filters?: {
+  status?: string;
+  cooperadoId?: number;
+  page?: number;
+  pageSize?: number;
+}) {
   const db = await getDb();
   if (!db) return [];
   
+  const page = Math.max(filters?.page ?? 1, 1);
+  const pageSize = Math.min(Math.max(filters?.pageSize ?? DEFAULT_LIST_PAGE_SIZE, 1), MAX_LIST_PAGE_SIZE);
+
   let query = db.select().from(contracts);
   
   const conditions = [];
@@ -972,7 +1033,10 @@ export async function getAllContracts(filters?: { status?: string; cooperadoId?:
     query = query.where(and(...conditions)) as any;
   }
   
-  return await query.orderBy(desc(contracts.createdAt));
+  return await query
+    .orderBy(desc(contracts.createdAt))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
 }
 
 export async function getContractById(id: number) {
@@ -1118,15 +1182,20 @@ export async function updateAttendanceReason(id: number, data: Partial<InsertAtt
 // TICKETS
 // ============================================================================
 
-export async function getAllTickets(filters?: { 
-  status?: string; 
+export async function getAllTickets(filters?: {
+  status?: string;
   departmentId?: number;
   assignedTo?: number;
   cooperadoId?: number;
+  page?: number;
+  pageSize?: number;
 }) {
   const db = await getDb();
   if (!db) return [];
   
+  const page = Math.max(filters?.page ?? 1, 1);
+  const pageSize = Math.min(Math.max(filters?.pageSize ?? DEFAULT_LIST_PAGE_SIZE, 1), MAX_LIST_PAGE_SIZE);
+
   let query = db.select().from(tickets);
   
   const conditions = [];
@@ -1147,7 +1216,10 @@ export async function getAllTickets(filters?: {
     query = query.where(and(...conditions)) as any;
   }
   
-  return await query.orderBy(desc(tickets.createdAt));
+  return await query
+    .orderBy(desc(tickets.createdAt))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
 }
 
 export async function getTicketById(id: number) {
@@ -1170,12 +1242,8 @@ export async function createTicket(ticket: InsertTicket) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   
-  // Gerar protocolo único (formato: YYYYMMDD-XXXX)
   const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const randomSuffix = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
-  const protocol = `${dateStr}-${randomSuffix}`;
-  
+
   // Calcular SLA deadline se reasonId fornecido
   let slaDeadline = null;
   if (ticket.reasonId) {
@@ -1184,16 +1252,36 @@ export async function createTicket(ticket: InsertTicket) {
       slaDeadline = new Date(now.getTime() + reason.slaHours * 60 * 60 * 1000);
     }
   }
-  
-  const result = await db.insert(tickets).values({
-    ...ticket,
-    protocol,
-    slaDeadline,
-    lastInteractionAt: now,
-    openedAt: now,
-  });
-  
-  return { id: result[0].insertId, protocol };
+
+  // Tentar gerar protocolo único com algumas tentativas para evitar colisão
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < TICKET_PROTOCOL_MAX_RETRIES; attempt++) {
+    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
+    const randomSuffix = Math.floor(Math.random() * 10000).toString().padStart(4, "0");
+    const protocol = `${dateStr}-${randomSuffix}`;
+
+    try {
+      const result = await db.insert(tickets).values({
+        ...ticket,
+        protocol,
+        slaDeadline,
+        lastInteractionAt: now,
+        openedAt: now,
+      });
+      return { id: result[0].insertId, protocol };
+    } catch (error: any) {
+      lastError = error;
+      // Se for colisão de unique, tentar novamente; caso contrário, lançar
+      const isDuplicate =
+        typeof error?.message === "string" &&
+        (error.message.includes("Duplicate") || error.message.includes("unique"));
+      if (!isDuplicate || attempt === TICKET_PROTOCOL_MAX_RETRIES - 1) {
+        throw error;
+      }
+    }
+  }
+
+  throw lastError ?? new Error("Falha ao gerar protocolo de ticket");
 }
 
 export async function updateTicket(id: number, data: Partial<InsertTicket>) {
@@ -1220,7 +1308,8 @@ export async function getTicketMessages(ticketId: number) {
   
   return await db.select().from(ticketMessages)
     .where(eq(ticketMessages.ticketId, ticketId))
-    .orderBy(ticketMessages.createdAt);
+    .orderBy(ticketMessages.createdAt)
+    .limit(MAX_LIST_PAGE_SIZE);
 }
 
 export async function createTicketMessage(message: InsertTicketMessage) {
@@ -1341,74 +1430,115 @@ export async function finishTimeTracking(id: number) {
 /**
  * Importar cooperados em massa
  */
-export async function bulkImportCooperados(data: Array<{
-  registrationNumber: string;
-  name: string;
-  document: string;
-  email?: string;
-  phone?: string;
-  birthDate?: Date;
-  admissionDate?: Date;
-  position?: string;
-  status: "ativo" | "inativo" | "sem_producao";
-  contractId?: number;
-}>) {
+export async function bulkImportCooperados(
+  data: Array<{
+    registrationNumber: string;
+    name: string;
+    document: string;
+    email?: string;
+    phone?: string;
+    birthDate?: Date;
+    admissionDate?: Date;
+    position?: string;
+    status: "ativo" | "inativo" | "sem_producao";
+    contractId?: number;
+  }>
+) {
   const dbClient = await getDb();
   if (!dbClient) throw new Error("Database not available");
 
   const results = {
     success: 0,
     errors: [] as Array<{ row: number; error: string; data: any }>,
+    aborted: false,
+    message: "",
   };
 
-  for (let i = 0; i < data.length; i++) {
-    try {
+  await dbClient.transaction(async tx => {
+    for (let i = 0; i < data.length; i++) {
       const row = data[i];
       if (!row) continue;
 
-      // Validar campos obrigatórios
-      if (!row.registrationNumber || !row.name || !row.document) {
+      try {
+        // Validar campos obrigatórios
+        if (!row.registrationNumber || !row.name || !row.document) {
+          results.errors.push({
+            row: i + 1,
+            error: "Campos obrigatórios faltando (matrícula, nome ou documento)",
+            data: row,
+          });
+          continue;
+        }
+
+        // Deduplicar por matrícula ou documento
+        const duplicate = await tx
+          .select({ id: cooperados.id })
+          .from(cooperados)
+          .where(
+            or(
+              eq(cooperados.registrationNumber, Number(row.registrationNumber)),
+              eq(cooperados.document, row.document)
+            )
+          )
+          .limit(1);
+
+        if (duplicate.length > 0) {
+          results.errors.push({
+            row: i + 1,
+            error: "Registro duplicado (matrícula ou documento já existente)",
+            data: row,
+          });
+          continue;
+        }
+
+        const [result] = await tx.insert(cooperados).values({
+          registrationNumber: row.registrationNumber,
+          name: row.name,
+          document: row.document,
+          email: row.email || null,
+          birthDate: row.birthDate || null,
+          admissionDate: row.admissionDate || null,
+          position: row.position || null,
+          status: row.status || "ativo",
+          contractId: row.contractId || null,
+        });
+
+        // Se tem telefone, inserir também
+        if (row.phone && result?.insertId) {
+          const cooperadoId = Number(result.insertId);
+          await tx.insert(cooperadoPhones).values({
+            cooperadoId,
+            phone: row.phone,
+            phoneType: "principal",
+            isActive: true,
+          });
+        }
+
+        results.success++;
+      } catch (error: any) {
         results.errors.push({
           row: i + 1,
-          error: "Campos obrigatórios faltando (matrícula, nome ou documento)",
+          error: error?.message || "Erro desconhecido",
           data: row,
         });
-        continue;
       }
 
-      // Inserir cooperado
-      const [result] = await dbClient.insert(cooperados).values({
-        registrationNumber: row.registrationNumber,
-        name: row.name,
-        document: row.document,
-        email: row.email || null,
-        birthDate: row.birthDate || null,
-        admissionDate: row.admissionDate || null,
-        position: row.position || null,
-        status: row.status || "ativo",
-        contractId: row.contractId || null,
-      });
-
-      // Se tem telefone, inserir também
-      if (row.phone && result?.insertId) {
-        const cooperadoId = Number(result.insertId);
-        await dbClient.insert(cooperadoPhones).values({
-          cooperadoId,
-          phone: row.phone,
-          phoneType: "principal",
-          isActive: true,
-        });
+      // Abort threshold: rollback se mais de 5% falharem
+      const failureRate = results.errors.length / (i + 1);
+      if (failureRate > IMPORT_FAILURE_THRESHOLD) {
+        results.aborted = true;
+        results.message =
+          "Importação abortada: mais de 5% das linhas falharam. Nenhum registro foi persistido.";
+        throw new Error("IMPORT_ABORTED_THRESHOLD");
       }
-
-      results.success++;
-    } catch (error: any) {
-      results.errors.push({
-        row: i + 1,
-        error: error.message || "Erro desconhecido",
-        data: data[i],
-      });
     }
-  }
+  }).catch(err => {
+    if (err?.message !== "IMPORT_ABORTED_THRESHOLD") {
+      results.aborted = true;
+      results.message =
+        "Importação abortada por erro inesperado. Nenhum registro foi persistido.";
+    }
+  });
 
   return results;
 }
@@ -1416,50 +1546,69 @@ export async function bulkImportCooperados(data: Array<{
 /**
  * Importar contratos em massa
  */
-export async function bulkImportContracts(data: Array<{
-  name: string;
-  status: "ativo" | "inativo";
-  validityDate?: Date;
-}>) {
+export async function bulkImportContracts(
+  data: Array<{
+    name: string;
+    status: "ativo" | "inativo";
+    validityDate?: Date;
+  }>
+) {
   const dbClient = await getDb();
   if (!dbClient) throw new Error("Database not available");
 
   const results = {
     success: 0,
     errors: [] as Array<{ row: number; error: string; data: any }>,
+    aborted: false,
+    message: "",
   };
 
-  for (let i = 0; i < data.length; i++) {
-    try {
+  await dbClient.transaction(async tx => {
+    for (let i = 0; i < data.length; i++) {
       const row = data[i];
       if (!row) continue;
 
-      // Validar campos obrigatórios
-      if (!row.name) {
+      try {
+        if (!row.name) {
+          results.errors.push({
+            row: i + 1,
+            error: "Nome do contrato é obrigatório",
+            data: row,
+          });
+          continue;
+        }
+
+        await tx.insert(contracts).values({
+          name: row.name,
+          status: row.status || "ativo",
+          validityDate: row.validityDate || null,
+          isSpecial: false,
+        });
+
+        results.success++;
+      } catch (error: any) {
         results.errors.push({
           row: i + 1,
-          error: "Nome do contrato é obrigatório",
+          error: error?.message || "Erro desconhecido",
           data: row,
         });
-        continue;
       }
 
-      await dbClient.insert(contracts).values({
-        name: row.name,
-        status: row.status || "ativo",
-        validityDate: row.validityDate || null,
-        isSpecial: false,
-      });
-
-      results.success++;
-    } catch (error: any) {
-      results.errors.push({
-        row: i + 1,
-        error: error.message || "Erro desconhecido",
-        data: data[i],
-      });
+      const failureRate = results.errors.length / (i + 1);
+      if (failureRate > IMPORT_FAILURE_THRESHOLD) {
+        results.aborted = true;
+        results.message =
+          "Importação abortada: mais de 5% das linhas falharam. Nenhum registro foi persistido.";
+        throw new Error("IMPORT_ABORTED_THRESHOLD");
+      }
     }
-  }
+  }).catch(err => {
+    if (err?.message !== "IMPORT_ABORTED_THRESHOLD") {
+      results.aborted = true;
+      results.message =
+        "Importação abortada por erro inesperado. Nenhum registro foi persistido.";
+    }
+  });
 
   return results;
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { protectedProcedure, router, requireAdminOrManager } from "../_core/trpc";
 import * as db from "../db";
 import { normalizeText } from "../../shared/textUtils";
 
@@ -9,6 +9,8 @@ export const contractsRouter = router({
     .input(z.object({
       status: z.enum(["ativo", "inativo"]).optional(),
       cooperadoId: z.number().optional(),
+      page: z.number().int().min(1).optional(),
+      pageSize: z.number().int().min(1).max(200).optional(),
     }).optional())
     .query(async ({ input }) => {
       return await db.getAllContracts(input);
@@ -37,7 +39,8 @@ export const contractsRouter = router({
       status: z.enum(["ativo", "inativo"]).default("ativo"),
       validityDate: z.string().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      requireAdminOrManager(ctx);
       const id = await db.createContract({
         ...input,
         name: normalizeText(input.name),
@@ -60,7 +63,8 @@ export const contractsRouter = router({
       validityDate: z.string().optional(),
       cooperadoId: z.number().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      requireAdminOrManager(ctx);
       const { id, ...data } = input;
       const normalizedData = {
         ...data,
@@ -77,7 +81,8 @@ export const contractsRouter = router({
   // Excluir contrato permanentemente
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      requireAdminOrManager(ctx);
       await db.deleteContract(input.id);
       return { success: true };
     }),

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { publicProcedure, protectedProcedure, router } from "../_core/trpc";
+import { publicProcedure, protectedProcedure, router, requireAdminOrManager } from "../_core/trpc";
 import * as db from "../db";
 import { normalizeText } from "../../shared/textUtils";
 
@@ -9,6 +9,8 @@ export const cooperadosRouter = router({
     .input(z.object({
       status: z.enum(["ativo", "inativo", "", "desligado"]).optional(),
       search: z.string().optional(),
+      page: z.number().int().min(1).optional(),
+      pageSize: z.number().int().min(1).max(200).optional(),
     }).optional())
     .query(async ({ input }) => {
       return await db.getAllCooperados(input);
@@ -61,7 +63,9 @@ export const cooperadosRouter = router({
       accountDigit: z.string().optional(),
       pixKey: z.string().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      requireAdminOrManager(ctx);
+
       // Separar dados bancários do input
       const { bankCode, bankName, accountType, agency, accountNumber, accountDigit, pixKey, ...cooperadoData } = input;
       
@@ -131,7 +135,8 @@ export const cooperadosRouter = router({
       accountDigit: z.string().optional(),
       pixKey: z.string().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      requireAdminOrManager(ctx);
       const { id, ...data } = input;
       const normalizedData = {
         ...data,
@@ -149,7 +154,8 @@ export const cooperadosRouter = router({
   // Excluir cooperado
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      requireAdminOrManager(ctx);
       await db.deleteCooperado(input.id);
       return { success: true };
     }),
@@ -201,7 +207,7 @@ export const cooperadosRouter = router({
       .input(z.object({ cooperadoId: z.number() }))
       .query(async ({ input, ctx }) => {
         // Apenas administradores podem ver dados bancários
-        if (ctx.user.role !== "admin") {
+        if ((ctx.profileRole || ctx.user.role) !== "admin") {
           throw new Error("Acesso negado: apenas administradores podem visualizar dados bancários");
         }
         return await db.getCooperadoBankData(input.cooperadoId);
@@ -220,7 +226,7 @@ export const cooperadosRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         // Apenas administradores podem gerenciar dados bancários
-        if (ctx.user.role !== "admin") {
+        if ((ctx.profileRole || ctx.user.role) !== "admin") {
           throw new Error("Acesso negado: apenas administradores podem gerenciar dados bancários");
         }
         

@@ -1,6 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ENV } from "./env";
 
+// Debug: verificar se as variáveis estão sendo lidas
+console.log("[Supabase Debug] URL:", ENV.supabaseUrl ? "✅ Configurada" : "❌ Vazia");
+console.log("[Supabase Debug] Service Key:", ENV.supabaseServiceKey ? "✅ Configurada" : "❌ Vazia");
+
 let adminClient: SupabaseClient | null = null;
 let adminDisabled = false;
 

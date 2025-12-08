@@ -26,7 +26,7 @@ export const departmentsRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       // Apenas administradores podem criar departamentos
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem criar departamentos");
       }
       
@@ -50,7 +50,7 @@ export const departmentsRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       // Apenas administradores podem atualizar departamentos
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem atualizar departamentos");
       }
       
@@ -69,7 +69,7 @@ export const departmentsRouter = router({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
       // Apenas administradores podem excluir departamentos
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem excluir departamentos");
       }
       
@@ -82,7 +82,7 @@ export const departmentsRouter = router({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
       // Apenas administradores podem alterar status de departamentos
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem alterar status de departamentos");
       }
       
@@ -115,7 +115,7 @@ export const attendanceReasonsRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       // Apenas administradores podem criar motivos
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem criar motivos de atendimento");
       }
       
@@ -140,7 +140,7 @@ export const attendanceReasonsRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       // Apenas administradores podem atualizar motivos
-      if (ctx.user.role !== "admin") {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem atualizar motivos de atendimento");
       }
       
