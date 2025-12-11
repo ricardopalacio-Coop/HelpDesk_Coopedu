@@ -11,6 +11,10 @@ import { whatsappRouter } from "./routers/whatsapp";
 import { importRouter } from "./routers/import";
 import { quickMessagesRouter } from "./routers/quickMessages";
 import { usersRouter } from "./routers/users";
+import { cooperativaRouter } from "./routers/cooperativa";
+import { ticketSetupRouter } from "./routers/ticketSetup";
+import { emailSetupRouter } from "./routers/emailSetup";
+import { emailRouter } from "./routers/email";
 
 export const appRouter = router({
     // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
@@ -43,6 +47,10 @@ export const appRouter = router({
   import: importRouter,
   quickMessages: quickMessagesRouter,
   users: usersRouter,
+  cooperativa: cooperativaRouter,
+  ticketSetup: ticketSetupRouter,
+  emailSetup: emailSetupRouter,
+  email: emailRouter,
 });
 
 export type AppRouter = typeof appRouter;

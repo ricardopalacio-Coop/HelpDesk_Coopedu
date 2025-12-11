@@ -4,6 +4,15 @@ FROM node:20-alpine AS base
 # Definir diretório de trabalho
 WORKDIR /app
 
+# Dependências para Chromium (QR Code / puppeteer)
+RUN apk add --no-cache \
+    chromium \
+    nss \
+    freetype \
+    harfbuzz \
+    ca-certificates \
+    ttf-freefont
+
 # Instalar pnpm
 RUN npm install -g pnpm
 
@@ -19,7 +28,8 @@ RUN pnpm install
 COPY . .
 
 # 4. Definir variáveis de ambiente para build
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 # 5. Construir o projeto
 RUN pnpm build

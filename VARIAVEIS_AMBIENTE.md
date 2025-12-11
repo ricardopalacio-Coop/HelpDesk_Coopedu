@@ -95,6 +95,30 @@ DATABASE_URL="mysql://helpdesk_user:minhasenha123@localhost:3306/helpdesk_cooped
 PORT=3000
 NODE_ENV=development
 
+# WhatsApp Cloud API (oficial)
+# Habilite a integração e configure as credenciais oficiais
+WHATSAPP_ENABLED=true
+WHATSAPP_GRAPH_API_VERSION=v20.0
+WHATSAPP_GRAPH_API_URL=https://graph.facebook.com
+WHATSAPP_PHONE_NUMBER_ID=
+WHATSAPP_BUSINESS_ACCOUNT_ID=
+WHATSAPP_APP_ID=
+WHATSAPP_ACCESS_TOKEN=
+WHATSAPP_VERIFY_TOKEN=
+WHATSAPP_APP_SECRET=
+WHATSAPP_WEBHOOK_URL=http://localhost:3000/api/webhooks/whatsapp
+WHATSAPP_DEFAULT_COUNTRY_CODE=55
+WHATSAPP_TIMEOUT_MS=15000
+# Chave usada para criptografar tokens quando salvos via painel
+WHATSAPP_CRYPTO_KEY="defina_uma_chave_forte_de_32_caracteres"
+
+# WhatsApp QR (Tipo 2 - sessão estilo WhatsApp Web)
+# Ativar QR: selecione no painel ou defina o modo; requer Chromium/Chrome disponível
+WHATSAPP_QR_ENABLED=true
+WHATSAPP_QR_SESSION_NAME=helpdesk-coopedu-qr
+WHATSAPP_QR_HEADLESS=true
+WHATSAPP_QR_INIT_TIMEOUT_MS=30000
+
 # Segurança
 JWT_SECRET="a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6"
 
@@ -129,6 +153,7 @@ VITE_ANALYTICS_WEBSITE_ID=""
 3. Use senhas fortes e diferentes para cada ambiente (desenvolvimento/produção)
 4. O JWT_SECRET deve ter no mínimo 32 caracteres
 5. Mantenha backups das suas configurações em local seguro
+6. Para WhatsApp Cloud API, prefira manter tokens sensíveis nas variáveis de ambiente. Se usar o painel para salvar tokens, defina `WHATSAPP_CRYPTO_KEY` para criptografia.
 
 ## 🔍 Verificação
 

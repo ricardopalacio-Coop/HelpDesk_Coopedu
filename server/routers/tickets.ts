@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
+import { logUserAction } from "../_core/audit";
 import * as db from "../db";
 
 export const ticketsRouter = router({
@@ -19,6 +20,7 @@ export const ticketsRouter = router({
       cooperadoId: z.number().optional(),
       page: z.number().int().min(1).optional(),
       pageSize: z.number().int().min(1).max(200).optional(),
+      onlyOpen: z.boolean().optional(),
     }).optional())
     .query(async ({ input, ctx }) => {
       const filters: any = { ...input };
@@ -37,6 +39,36 @@ export const ticketsRouter = router({
       }
       
       return await db.getAllTickets(filters);
+    }),
+
+  closeChat: protectedProcedure
+    .input(z.object({ ticketId: z.number() }))
+    .mutation(async ({ input, ctx }) => {
+      await db.updateTicket(input.ticketId, { status: "aguardando_cooperado" });
+      await db.createTicketHistory({
+        ticketId: input.ticketId,
+        userId: ctx.user.id,
+        action: "chat_closed",
+        oldValue: null,
+        newValue: "aguardando_cooperado",
+        comment: "Chat encerrado pelo atendente",
+      });
+      return { success: true };
+    }),
+
+  closeTicket: protectedProcedure
+    .input(z.object({ ticketId: z.number() }))
+    .mutation(async ({ input, ctx }) => {
+      await db.updateTicket(input.ticketId, { status: "fechado" });
+      await db.createTicketHistory({
+        ticketId: input.ticketId,
+        userId: ctx.user.id,
+        action: "ticket_closed",
+        oldValue: null,
+        newValue: "fechado",
+        comment: "Ticket fechado pelo atendente",
+      });
+      return { success: true };
     }),
 
   // Buscar ticket por ID com RBAC
@@ -142,6 +174,34 @@ export const ticketsRouter = router({
         comment: comment || null,
       });
       
+      return { success: true };
+    }),
+
+  deleteMany: protectedProcedure
+    .input(z.object({
+      ids: z.array(z.number()).min(1),
+      justification: z.string().min(5),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      for (const id of input.ids) {
+        await db.updateTicket(id, {
+          status: "fechado",
+          closedAt: new Date(),
+        });
+        await db.createTicketHistory({
+          ticketId: id,
+          userId: ctx.user.id,
+          action: "ticket_deleted",
+          oldValue: null,
+          newValue: "fechado",
+          comment: input.justification,
+        });
+      }
+      await logUserAction({
+        ctx,
+        page: "/tickets",
+        action: `deleteMany count=${input.ids.length} ids=${input.ids.join(",")}`,
+      }).catch(() => undefined);
       return { success: true };
     }),
 

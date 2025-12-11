@@ -11,6 +11,74 @@ import "./index.css";
 
 const queryClient = new QueryClient();
 
+function readCookieToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const cookies = document.cookie?.split(";") ?? [];
+  for (const raw of cookies) {
+    const [k, v] = raw.split("=").map(s => s.trim());
+    if (!k || !v) continue;
+    // supabase costuma usar sb-<ref>-auth-token
+    if (k.includes("sb-") && k.includes("auth-token")) {
+      try {
+        const parsed = JSON.parse(decodeURIComponent(v));
+        const token =
+          parsed?.access_token ||
+          parsed?.currentSession?.access_token ||
+          parsed?.session?.access_token;
+        if (token) return token;
+      } catch {
+        // ignora parse inválido
+      }
+    }
+  }
+  return null;
+}
+
+async function getAuthToken(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) return token;
+  } catch (err) {
+    console.warn("[Auth] Falha ao obter sessão do Supabase", err);
+  }
+
+  // Fallback: ler token persistido no localStorage (sb-...-auth-token)
+  if (typeof window !== "undefined") {
+    try {
+      const keys = Object.keys(window.localStorage);
+      for (const k of keys) {
+        const raw = window.localStorage.getItem(k);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          const token =
+            parsed?.access_token ||
+            parsed?.currentSession?.access_token ||
+            parsed?.session?.access_token;
+          if (token) {
+            console.info("[Auth] Token encontrado em localStorage key:", k);
+            return token;
+          }
+        } catch {
+          // ignorar parse inválido
+        }
+      }
+    } catch (err) {
+      console.warn("[Auth] Falha ao ler token do localStorage", err);
+    }
+  }
+
+  // Fallback: tentar ler cookie sb-...-auth-token
+  const cookieToken = readCookieToken();
+  if (cookieToken) {
+    console.info("[Auth] Token encontrado em cookie supabase");
+    return cookieToken;
+  }
+
+  return null;
+}
+
 const redirectToLoginIfUnauthorized = (error: unknown) => {
   if (!(error instanceof TRPCClientError)) return;
   if (typeof window === "undefined") return;
@@ -44,14 +112,12 @@ const trpcClient = trpc.createClient({
       url: "/api/trpc",
       transformer: superjson,
       async headers() {
-        // Obter o token de acesso do Supabase para enviar ao backend
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.access_token) {
-          return {
-            Authorization: `Bearer ${session.access_token}`,
-          };
-        }
-        return {};
+        const token = await getAuthToken();
+        return token
+          ? {
+              Authorization: `Bearer ${token}`,
+            }
+          : {};
       },
       fetch(input, init) {
         return globalThis.fetch(input, {

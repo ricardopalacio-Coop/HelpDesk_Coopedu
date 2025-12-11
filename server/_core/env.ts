@@ -17,6 +17,7 @@ export const ENV = {
   supabaseUrl: process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? "",
   supabaseServiceKey,
   supabaseStorageBucket: process.env.SUPABASE_STORAGE_BUCKET ?? "avatars",
+  supabaseStorageBucketCooperativa: process.env.SUPABASE_STORAGE_BUCKET_COOPERATIVA,
   appBaseUrl:
     process.env.APP_BASE_URL ??
     process.env.FRONTEND_URL ??

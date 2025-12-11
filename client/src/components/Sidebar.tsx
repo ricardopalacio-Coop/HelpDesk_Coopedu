@@ -1,4 +1,4 @@
-import React from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import {
@@ -14,24 +14,28 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  ChevronUp,
   User,
   UserCog,
   Briefcase,
   MessageCircle,
-  List,
   Upload,
   Plug,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useSupabaseAuth } from "@/_core/hooks/useSupabaseAuth";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 
-const navigation = [
+type NavItem = {
+  name: string;
+  href?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  roles: string[];
+  inDevelopment?: boolean;
+  submenu?: NavItem[];
+};
+
+const navigation: NavItem[] = [
   {
     name: "Dashboard",
     href: "/",
@@ -84,7 +88,7 @@ const navigation = [
       {
         name: "Usuários",
         href: "/settings/usuarios",
-        icon: User,
+        icon: Users,
       },
       {
         name: "Perfil do Usuário",
@@ -93,10 +97,9 @@ const navigation = [
         inDevelopment: true,
       },
       {
-        name: "Empresa",
-        href: "/settings/empresa",
+        name: "Cooperativa",
+        href: "/settings/cooperativa",
         icon: Briefcase,
-        inDevelopment: true,
       },
       {
         name: "Mensagens Automáticas",
@@ -104,10 +107,19 @@ const navigation = [
         icon: MessageCircle,
       },
       {
-        name: "Tipos de Atendimentos",
-        href: "/settings/tipos-atendimentos",
-        icon: List,
-        inDevelopment: true,
+        name: "Setup WhatsApp",
+        href: "/settings/setup-whatsapp",
+        icon: Plug,
+      },
+      {
+        name: "Setup E-mails",
+        href: "/settings/setup-emails",
+        icon: Plug,
+      },
+      {
+        name: "Setup dos Tickets",
+        href: "/settings/setup-tickets",
+        icon: Settings,
       },
       {
         name: "Importações",
@@ -124,243 +136,367 @@ const navigation = [
   },
 ];
 
+type SidebarContextValue = {
+  expanded: boolean;
+  setExpanded: (v: boolean) => void;
+  activeItem: string;
+  setActiveItem: (v: string) => void;
+};
+
+const SidebarContext = createContext<SidebarContextValue | null>(null);
+
+const customStyles = `
+  @keyframes spin-slow {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .animate-spin-slow {
+    animation: spin-slow 25s linear infinite;
+  }
+  .animate-spin-slower {
+    animation: spin-slow 40s linear infinite reverse;
+  }
+`;
+
+function useSidebarContext() {
+  const ctx = useContext(SidebarContext);
+  if (!ctx) throw new Error("SidebarContext não encontrado");
+  return ctx;
+}
+
 export default function Sidebar() {
   const [location] = useLocation();
   const { user, logout, loading } = useSupabaseAuth();
-  const { data: backendUser } = trpc.auth.me.useQuery(undefined, {
-    refetchOnWindowFocus: false,
-  });
-  const [collapsed, setCollapsed] = React.useState(false);
-  const [expandedMenu, setExpandedMenu] = React.useState<string | null>(null);
+  const { data: backendUser } = trpc.auth.me.useQuery(undefined, { refetchOnWindowFocus: false });
+
+  const [expanded, setExpanded] = useState(true);
+  const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
+  const [activeItem, setActiveItem] = useState("Dashboard");
+
   const displayName =
     backendUser?.fullName?.trim() ||
     ((user?.user_metadata?.name as string | undefined)?.trim() ?? "") ||
     user?.email ||
     "Usuário";
   const displayInitial = displayName.charAt(0).toUpperCase() || "U";
-  const effectiveRole =
-    backendUser?.profileRole ||
-    (user?.user_metadata?.role as string | undefined) ||
-    (user?.role !== "authenticated" ? user?.role : undefined) ||
-    "atendente";
-  const sidebarNickname =
-    backendUser?.nickname?.trim() ||
-    backendUser?.fullName?.trim() ||
-    displayName;
-  const sidebarProfileLabel =
-    backendUser?.profileName ||
-    (backendUser?.profileRole
-      ? backendUser.profileRole.charAt(0).toUpperCase() +
-        backendUser.profileRole.slice(1)
-      : effectiveRole);
-  const sidebarSubtitle = [sidebarProfileLabel, backendUser?.departmentName]
-    .filter(Boolean)
-    .join(" - ");
-  const sidebarAvatar = backendUser?.avatarUrl;
- 
-  const handleLogout = async () => {
-  try {
-    await logout();
-  } catch (error) {
-    toast.error("Erro ao fazer logout");
-  }
-};
-
-  // Filtrar navegação baseado no role do usuário
-  const filteredNavigation = navigation.filter((item) =>
-    item.roles.includes(effectiveRole)
+  const allowedRoles = ["admin", "gerente", "atendente", "user"];
+  const pickRole = (...roles: (string | undefined)[]) => {
+    for (const r of roles) {
+      if (r && allowedRoles.includes(r)) return r;
+    }
+    return "atendente";
+  };
+  const backendRole = (backendUser as any)?.role as string | undefined;
+  const effectiveRole = pickRole(
+    backendUser?.profileRole,
+    backendRole,
+    user?.user_metadata?.role as string | undefined,
+    user?.role !== "authenticated" ? (user?.role as string | undefined) : undefined
   );
 
+  const sidebarNickname = backendUser?.nickname?.trim() || backendUser?.fullName?.trim() || displayName;
+  const sidebarProfileLabel =
+    backendUser?.profileName ||
+    (backendUser?.profileRole ? backendUser.profileRole.charAt(0).toUpperCase() + backendUser.profileRole.slice(1) : effectiveRole);
+  const sidebarSubtitle = [sidebarProfileLabel, backendUser?.departmentName].filter(Boolean).join(" - ");
+  const sidebarAvatar = backendUser?.avatarUrl;
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch (error) {
+      toast.error("Erro ao fazer logout");
+    }
+  };
+
+  const filteredNavigation = useMemo(
+    () => navigation.filter((item) => item.roles.includes(effectiveRole)),
+    [effectiveRole]
+  );
+
+  useEffect(() => {
+    const matchParent = filteredNavigation.find((item) => item.href && item.href === location);
+    if (matchParent) {
+      setActiveItem(matchParent.name);
+      setOpenSubmenu(null);
+      return;
+    }
+    const matchWithSub = filteredNavigation.find(
+      (item) => item.submenu && item.submenu.some((sub) => sub.href === location)
+    );
+    if (matchWithSub) {
+      setActiveItem(matchWithSub.name);
+      setOpenSubmenu(matchWithSub.name);
+    }
+  }, [location, filteredNavigation]);
+
   return (
-    <div className={cn(
-      "flex h-full flex-col border-r bg-gradient-to-b from-[#0c2856] to-[#005487] text-white shadow-xl transition-all duration-300",
-      collapsed ? "w-20" : "w-64"
-    )}>
-      {/* Logo e Botão Toggle */}
-      <div className="relative border-b border-white/10">
-        {/* Botão Toggle */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute top-3 right-3 text-white hover:bg-white/10 h-8 w-8 z-10"
-          onClick={() => setCollapsed(!collapsed)}
+    <div className="relative h-screen">
+      <style>{customStyles}</style>
+      <SidebarContext.Provider value={{ expanded, setExpanded, activeItem, setActiveItem }}>
+        <aside
+          className={cn(
+            "h-full relative flex flex-col bg-[#0f172a] text-slate-300 transition-all duration-300 ease-in-out border-r border-slate-800 shadow-2xl overflow-hidden",
+            expanded ? "w-72" : "w-20"
+          )}
         >
-          {collapsed ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
-        </Button>
-        
-        {/* Logo e Texto */}
-        {!collapsed ? (
-          <div className="flex flex-col items-center justify-center py-6 px-4">
-            <img 
-              src="/logo-coopedu.png" 
-              alt="Coopedu" 
-              className="h-16 w-auto brightness-0 invert mb-3"
-            />
-            <span className="text-xl font-bold tracking-tight whitespace-nowrap">Helpdesk</span>
+          <BackgroundFX />
+
+          {/* Header */}
+          <div className="relative h-32 flex items-center justify-center z-10">
+            <HeaderLogo expanded={expanded} />
+            <button
+              onClick={() => setExpanded((c) => !c)}
+              className="p-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white transition-all absolute -right-3 top-1/2 -translate-y-1/2 shadow-lg shadow-blue-900/50 border border-blue-400 z-20 hover:scale-110"
+              aria-label="Alternar menu"
+            >
+              {expanded ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+            </button>
           </div>
-        ) : (
-          <div className="flex items-center justify-center py-6">
-            <img 
-              src="/favicon.png" 
-              alt="Coopedu" 
-              className="h-12 w-12 object-contain"
-            />
-          </div>
-        )}
-      </div>
 
-      {/* Navegação */}
-      <ScrollArea className="flex-1 px-3 py-4">
-        <nav className="space-y-1">
-          {filteredNavigation.map((item) => {
-            const hasSubmenu = item.submenu && item.submenu.length > 0;
-            const isExpanded = expandedMenu === item.name;
-            const isActive = item.href ? location === item.href : false;
-            const isSubmenuActive = hasSubmenu && item.submenu.some(sub => location === sub.href);
+          {/* Lista */}
+          <ul className="relative z-10 flex-1 px-3 py-4 space-y-1 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
+            {filteredNavigation.map((item) => {
+              const hasSubmenu = !!item.submenu?.length;
+              const isOpen = openSubmenu === item.name;
+              const isActive = activeItem === item.name && !hasSubmenu ? true : item.href === location;
+              const isSubActive = !!item.submenu?.some((sub) => sub.href === location);
 
-            return (
-              <div key={item.name}>
-                {/* Item principal */}
-                {hasSubmenu ? (
-                  <div
-                    className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 cursor-pointer",
-                      isSubmenuActive || isExpanded
-                        ? "bg-white/20 text-white shadow-lg backdrop-blur-sm"
-                        : "text-white/70 hover:bg-white/10 hover:text-white",
-                      collapsed && "justify-center"
-                    )}
-                    onClick={() => setExpandedMenu(isExpanded ? null : item.name)}
-                    title={collapsed ? item.name : undefined}
-                  >
-                    <item.icon className="h-5 w-5 flex-shrink-0" />
-                    {!collapsed && (
-                      <>
-                        <span className="flex-1 whitespace-nowrap">{item.name}</span>
-                        {isExpanded ? (
-                          <ChevronUp className="h-4 w-4" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4" />
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <Link href={item.href!}>
-                    <div
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 cursor-pointer",
-                        isActive
-                          ? "bg-white/20 text-white shadow-lg backdrop-blur-sm"
-                          : "text-white/70 hover:bg-white/10 hover:text-white",
-                        collapsed && "justify-center"
-                      )}
-                      title={collapsed ? item.name : undefined}
-                    >
-                      <item.icon className="h-5 w-5 flex-shrink-0" />
-                      {!collapsed && (
-                        <>
-                          <span className="whitespace-nowrap">{item.name}</span>
-                          {item.inDevelopment && (
-                            <span className="ml-auto text-[10px] bg-yellow-500/20 text-yellow-300 px-1.5 py-0.5 rounded font-semibold">DEV</span>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </Link>
-                )}
+              return (
+                <SidebarItem
+                  key={item.name}
+                  item={item}
+                  isOpen={isOpen}
+                  isActive={isActive || isSubActive}
+                  onToggle={() => setOpenSubmenu(isOpen ? null : item.name)}
+                  hasSubmenu={hasSubmenu}
+                >
+                  {item.submenu?.map((sub) => (
+                    <SubItem key={sub.name} item={sub} isActive={location === sub.href} />
+                  ))}
+                </SidebarItem>
+              );
+            })}
+          </ul>
 
-                {/* Submenu */}
-                {hasSubmenu && isExpanded && !collapsed && (
-                  <div className="ml-4 mt-1 space-y-1 border-l-2 border-white/20 pl-3">
-                    {item.submenu.map((subItem) => {
-                      const isSubActive = location === subItem.href;
-                      return (
-                        <Link key={subItem.name} href={subItem.href}>
-                          <div
-                            className={cn(
-                              "flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-200 cursor-pointer",
-                              isSubActive
-                                ? "bg-white/20 text-white shadow-lg backdrop-blur-sm"
-                                : "text-white/60 hover:bg-white/10 hover:text-white"
-                            )}
-                            onClick={(e) => {
-                              if (subItem.inDevelopment) {
-                                e.preventDefault();
-                                toast.info("Em Desenvolvimento");
-                              }
-                            }}
-                          >
-                            <subItem.icon className="h-4 w-4 flex-shrink-0" />
-                            <span className="whitespace-nowrap">{subItem.name}</span>
-                            {subItem.inDevelopment && (
-                              <span className="ml-auto text-[10px] bg-yellow-500/20 text-yellow-300 px-1.5 py-0.5 rounded">DEV</span>
-                            )}
-                          </div>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
+          {/* Footer */}
+          <div className={cn("relative z-10 border-t border-slate-800 p-3 transition-all duration-300", expanded ? "" : "flex justify-center")}>
+            <div
+              className={cn(
+                "flex items-center gap-3 rounded-xl p-2 cursor-pointer hover:bg-slate-800/50 transition-colors group",
+                expanded ? "" : "justify-center"
+              )}
+            >
+              <div className="relative">
+                <img
+                  src={sidebarAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(sidebarNickname)}&background=0ea5e9&color=fff`}
+                  alt="Avatar"
+                  className="w-10 h-10 rounded-full border-2 border-slate-700 shadow-sm group-hover:border-blue-500 transition-colors object-cover"
+                />
+                <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-[#0f172a] rounded-full" />
               </div>
-            );
-          })}
-        </nav>
-      </ScrollArea>
 
-      {/* Informações do usuário */}
-      <div className="border-t border-white/10 p-4">
-        {!collapsed ? (
-          <>
-            <div className="mb-3 flex items-center gap-3">
-              <Avatar className="h-10 w-10 flex-shrink-0">
-                {sidebarAvatar ? (
-                  <AvatarImage src={sidebarAvatar} alt={sidebarNickname} />
-                ) : null}
-                <AvatarFallback>{displayInitial}</AvatarFallback>
-              </Avatar>
-              <div className="flex-1 overflow-hidden">
-                <p className="truncate text-sm font-semibold text-white">
-                  {sidebarNickname}
-                </p>
-                <p className="truncate text-xs text-white/70">
-                  {sidebarSubtitle || effectiveRole}
-                </p>
+              <div className={cn("flex justify-between items-center overflow-hidden transition-all duration-300", expanded ? "w-40 opacity-100 ml-1" : "w-0 opacity-0")}>
+                <div className="leading-4">
+                  <h4 className="font-semibold text-white text-sm truncate">{sidebarNickname}</h4>
+                  <span className="text-xs text-slate-400 truncate">{sidebarSubtitle || effectiveRole}</span>
+                </div>
+                <Settings size={16} className="text-slate-500 group-hover:text-white transition-colors" />
               </div>
             </div>
-            <Separator className="mb-3 bg-white/10" />
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full justify-start bg-white/10 border-white/20 text-white hover:bg-white/20 hover:text-white transition-all duration-200"
-              onClick={handleLogout}
-              disabled={loading}
-            >
-              <LogOut className="mr-2 h-4 w-4" />
-              Sair
-            </Button>
-          </>
-        ) : (
-          <div className="flex flex-col items-center gap-3">
-            <Avatar className="h-10 w-10">
-              {sidebarAvatar ? (
-                <AvatarImage src={sidebarAvatar} alt={sidebarNickname} />
-              ) : null}
-              <AvatarFallback>{displayInitial}</AvatarFallback>
-            </Avatar>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="w-full bg-white/10 text-white hover:bg-white/20 hover:text-white transition-all duration-200"
+
+            <button
+              className={cn(
+                "mt-3 w-full flex items-center justify-center gap-2 rounded-lg border border-slate-700/70 text-slate-300 hover:text-white hover:border-slate-500 px-3 py-2 transition-all",
+                expanded ? "" : "p-2 w-10 h-10"
+              )}
               onClick={handleLogout}
               disabled={loading}
               title="Sair"
             >
-              <LogOut className="h-5 w-5" />
-            </Button>
+              <LogOut className="h-4 w-4" />
+              {expanded && <span className="text-sm font-medium">Sair</span>}
+            </button>
           </div>
-        )}
-      </div>
+        </aside>
+      </SidebarContext.Provider>
     </div>
+  );
+}
+
+function BackgroundFX() {
+  return (
+    <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
+      <svg className="absolute -top-10 -left-10 w-64 h-64 text-cyan-400/40 animate-spin-slow blur-xl" viewBox="0 0 100 100" fill="currentColor">
+        <path d="M50 0 L100 100 L0 100 Z" />
+      </svg>
+      <svg className="absolute top-1/3 -right-20 w-80 h-80 text-green-500/30 animate-spin-slower blur-xl" viewBox="0 0 100 100" fill="currentColor">
+        <path d="M50 0 L100 100 L0 100 Z" />
+      </svg>
+      <svg className="absolute -bottom-20 -left-10 w-96 h-96 text-blue-600/30 animate-spin-slow blur-2xl" viewBox="0 0 100 100" fill="currentColor">
+        <path d="M50 0 L100 100 L0 100 Z" />
+      </svg>
+    </div>
+  );
+}
+
+function HeaderLogo({ expanded }: { expanded: boolean }) {
+  return (
+    <>
+      <div
+        className={cn(
+          "flex flex-col gap-2 overflow-hidden transition-all duration-300 absolute left-6 top-1/2 -translate-y-1/2",
+          expanded ? "opacity-100 w-[calc(100%-32px)] delay-100" : "opacity-0 w-0 pointer-events-none"
+        )}
+      >
+        <img
+          src="https://aedirlkgmglxotajdnqt.supabase.co/storage/v1/object/sign/image/logo-coopedu%20branco.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjJmMDg0OS01ZTU4LTRmNGItOTMzMS03ZjQ2YmJhYjA4ZjAiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJpbWFnZS9sb2dvLWNvb3BlZHUgYnJhbmNvLnBuZyIsImlhdCI6MTc2NTQ2MjcwNiwiZXhwIjozMzMwMTQ2MjcwNn0.-CiQioalPSmjf0rj52vTvUF2-QGzHOmggofPzPGzXto"
+          alt="Coopedu Logo"
+          className="h-16 object-contain self-start brightness-125 drop-shadow-[0_0_8px_rgba(255,255,255,0.4)]"
+        />
+        <span className="text-sm font-bold text-transparent bg-clip-text bg-gradient-to-r from-white to-blue-200 uppercase tracking-widest whitespace-nowrap pl-1 drop-shadow-sm">
+          Help Desk Cooperativas
+        </span>
+      </div>
+
+      <div
+        className={cn(
+          "transition-all duration-300 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
+          !expanded ? "opacity-100 scale-100 delay-200" : "opacity-0 scale-0 w-0 pointer-events-none"
+        )}
+      >
+        <img
+          src="https://aedirlkgmglxotajdnqt.supabase.co/storage/v1/object/sign/image/favicon.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjJmMDg0OS01ZTU4LTRmNGItOTMzMS03ZjQ2YmJhYjA4ZjAiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJpbWFnZS9mYXZpY29uLnBuZyIsImlhdCI6MTc2NTQ2Mjc0MSwiZXhwIjozMzMwMTQ2Mjc0MX0.zLKNlvPufJvqHUAHYxdd6I-Es1pymlkAHOY9HuR7ifc"
+          alt="Coopedu Icon"
+          className="h-10 w-10 object-contain drop-shadow-lg brightness-110"
+        />
+      </div>
+    </>
+  );
+}
+
+function SidebarItem({
+  item,
+  isOpen,
+  isActive,
+  onToggle,
+  hasSubmenu,
+  children,
+}: {
+  item: NavItem;
+  isOpen: boolean;
+  isActive: boolean;
+  onToggle: () => void;
+  hasSubmenu: boolean;
+  children?: React.ReactNode;
+}) {
+  const { expanded, setExpanded, setActiveItem } = useSidebarContext();
+  const baseClasses =
+    "relative group flex items-center py-2.5 px-3 my-1 font-medium rounded-xl cursor-pointer transition-all duration-300 ease-in-out";
+
+  const handleClick = () => {
+    if (hasSubmenu) {
+      if (!expanded) {
+        setExpanded(true);
+        setTimeout(() => onToggle(), 150);
+      } else {
+        onToggle();
+      }
+      setActiveItem(item.name);
+    }
+  };
+
+  const content = (
+    <div
+      className={cn(
+        baseClasses,
+        isActive
+          ? "bg-gradient-to-r from-yellow-600 to-yellow-700 text-white shadow-lg shadow-yellow-900/30"
+          : "text-slate-300 hover:bg-slate-800/50 hover:text-white",
+        !expanded && "justify-center"
+      )}
+      onClick={handleClick}
+      title={!expanded ? item.name : undefined}
+    >
+      <span className={cn(isActive ? "text-white" : "text-slate-300 group-hover:text-yellow-400", "transition-colors duration-200")}>
+        <item.icon className="h-5 w-5" />
+      </span>
+      <span className={cn("overflow-hidden transition-all duration-300 ease-in-out", expanded ? "w-44 ml-3 opacity-100" : "w-0 ml-0 opacity-0")}>
+        {item.name}
+      </span>
+
+      {expanded && (
+        <div className="absolute right-3 flex items-center gap-2">
+          {item.inDevelopment && !hasSubmenu && (
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider bg-yellow-500/20 text-yellow-400">DEV</span>
+          )}
+          {hasSubmenu && (
+            <ChevronDown size={14} className={cn("transition-transform duration-300", isOpen ? "rotate-180 text-yellow-400" : "text-slate-400")} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  if (hasSubmenu) {
+    return (
+      <>
+        <li>{content}</li>
+        <div
+          className={cn(
+            "overflow-hidden transition-all duration-300 ease-in-out",
+            expanded && isOpen ? "max-h-96 opacity-100" : "max-h-0 opacity-0"
+          )}
+        >
+          <ul className="pl-4 ml-3 border-l-2 border-slate-800 space-y-1 my-1 pb-2">{children}</ul>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <li>
+      <Link
+        href={item.href || "#"}
+        onClick={() => setActiveItem(item.name)}
+        className="block"
+      >
+        {content}
+      </Link>
+    </li>
+  );
+}
+
+function SubItem({ item, isActive }: { item: NavItem; isActive: boolean }) {
+  const { expanded, setActiveItem } = useSidebarContext();
+
+  return (
+    <li>
+      <Link
+        href={item.href || "#"}
+        onClick={(e) => {
+          if (item.inDevelopment) {
+            e.preventDefault();
+            toast.info("Em Desenvolvimento");
+            return;
+          }
+          setActiveItem(item.name);
+        }}
+        className={cn(
+          "flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/50 cursor-pointer text-sm transition-colors group",
+          isActive && "bg-slate-800/60 text-white"
+        )}
+      >
+        <div className="flex items-center gap-3">
+          <span className="text-slate-500 group-hover:text-yellow-400 transition-colors">
+            <item.icon className="h-4 w-4" />
+          </span>
+          <span className={cn(!expanded && "sr-only")}>{item.name}</span>
+        </div>
+        {item.inDevelopment && (
+          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-yellow-500/10 text-yellow-500 uppercase">DEV</span>
+        )}
+      </Link>
+    </li>
   );
 }

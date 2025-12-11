@@ -186,9 +186,9 @@ Contrato Temporário,ativo,2024-06-30`;
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Link href="/whatsapp">
+            <Link href="/settings/setup-whatsapp">
               <span className="inline-flex items-center text-[#00b7ff] hover:underline font-medium cursor-pointer">
-                Acessar configurações do WhatsApp →
+                Acessar Setup WhatsApp →
               </span>
             </Link>
           </CardContent>

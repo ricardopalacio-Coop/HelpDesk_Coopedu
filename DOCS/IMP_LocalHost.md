@@ -26,7 +26,7 @@ INICIAR_LOCAL.bat
 
 ### Opção 2: Comandos manuais (PowerShell)
 ```powershell
-$env:DATABASE_URL = 'mysql://root:Odracir48%2523%25231@localhost:3306/helpdesk_local'
+$env:DATABASE_URL = 'mysql://root:yu1TPfqXtW8iUc305FM46DlC7EB9Qd2s@localhost:3306/helpdesk_local'
 $env:NODE_ENV = 'development'
 npx tsx watch server/_core/index.ts
 ```

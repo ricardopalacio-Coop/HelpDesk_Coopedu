@@ -2,13 +2,26 @@ import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from '@shared/const';
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
+import { logUserAction } from "./audit";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
 });
 
+const auditMiddleware = t.middleware(async (opts) => {
+  const { ctx, path, type } = opts;
+  const action = `${type}:${path}`;
+
+  // Não bloquear request se log falhar
+  logUserAction({ ctx, action }).catch(() => undefined);
+
+  return opts.next();
+});
+
+const baseProcedure = t.procedure.use(auditMiddleware);
+
 export const router = t.router;
-export const publicProcedure = t.procedure;
+export const publicProcedure = baseProcedure;
 
 // ============================================================================
 // HELPERS DE PERMISSÃO - Usar profileRole do tipo de perfil
@@ -63,9 +76,9 @@ const requireUser = t.middleware(async opts => {
   });
 });
 
-export const protectedProcedure = t.procedure.use(requireUser);
+export const protectedProcedure = baseProcedure.use(requireUser);
 
-export const adminProcedure = t.procedure.use(
+export const adminProcedure = baseProcedure.use(
   t.middleware(async opts => {
     const { ctx, next } = opts;
 

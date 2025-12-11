@@ -1,4 +1,4 @@
-import { eq, and, like, desc, sql, or } from "drizzle-orm";
+import { eq, and, like, desc, sql, or, ne, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { migrate } from "drizzle-orm/mysql2/migrator";
 import mysql from "mysql2/promise";
@@ -7,12 +7,17 @@ import {
   InsertUser, users, profiles, departments, cooperados, cooperadoPhones, 
   cooperadoBankData, contracts, attendanceReasons, tickets, ticketMessages,
   ticketHistory, ticketTimeTracking, csatSurveys, whatsappSessions as whatsappSessionsTable,
-  quickMessages, userProfileTypes,
+  quickMessages, userProfileTypes, cooperativas, ticketStatuses, ticketServiceTypes, ticketTypes, ticketCriticities,
+  cooperativaBusinessHours, cooperativaHolidays, emailAccounts, emailCredentials, emailTestLogs, emailEvents, emailAttachments,
   type InsertProfile, type InsertDepartment, type InsertCooperado,
   type InsertCooperadoPhone, type InsertCooperadoBankData, type InsertContract,
   type InsertAttendanceReason, type InsertTicket, type InsertTicketMessage,
   type InsertTicketHistory, type InsertTicketTimeTracking, type InsertCsatSurvey,
-  type InsertWhatsappSession, type InsertQuickMessage, type UserProfileType
+  type InsertWhatsappSession, type InsertQuickMessage, type UserProfileType,
+  type InsertCooperativa, type InsertTicketStatus, type InsertTicketServiceType, type InsertTicketType, type InsertTicketCriticity,
+  type InsertCooperativaBusinessHour, type InsertCooperativaHoliday,
+  type InsertEmailAccount, type InsertEmailCredential, type InsertEmailTestLog, type InsertEmailEvent, type InsertEmailAttachment,
+  type EmailAccount, type EmailCredential
 } from "../drizzle/schema";
 
 export { whatsappSessionsTable as whatsappSessions };
@@ -29,6 +34,9 @@ let _db: ReturnType<typeof drizzle> | null = null;
 type DatabaseInstance = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 let migrationsApplied = false;
 let supabaseSyncApplied = false;
+
+const DEFAULT_COUNTRY_CODE =
+  (process.env.WHATSAPP_DEFAULT_COUNTRY_CODE ?? "55").replace(/\D/g, "") || "55";
 
 async function ensureMigrations(connectionString: string) {
   if (migrationsApplied) return;
@@ -861,6 +869,491 @@ export async function toggleDepartmentStatus(id: number) {
 }
 
 // ============================================================================
+// COOPERATIVA
+// ============================================================================
+
+function asNull(value: string | null | undefined) {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+function digitsOrTrim(value: string | null | undefined) {
+  const v = asNull(value);
+  if (!v) return null;
+  const digits = v.replace(/\D+/g, "");
+  return digits.length > 0 ? digits : v;
+}
+
+function normalizeCooperativa(input: Partial<InsertCooperativa>): Partial<InsertCooperativa> {
+  return {
+    ...input,
+    ...(input.name && { name: normalizeText(input.name) }),
+    ...(input.cnpj && { cnpj: digitsOrTrim(input.cnpj) }),
+    ...(input.email !== undefined && { email: asNull(input.email)?.toLowerCase() ?? null }),
+    ...(input.phone !== undefined && { phone: digitsOrTrim(input.phone) }),
+    ...(input.whatsapp !== undefined && { whatsapp: digitsOrTrim(input.whatsapp) }),
+    ...(input.street !== undefined && { street: asNull(input.street) }),
+    ...(input.addressNumber !== undefined && { addressNumber: asNull(input.addressNumber) }),
+    ...(input.neighborhood !== undefined && { neighborhood: asNull(input.neighborhood) }),
+    ...(input.complement !== undefined && { complement: asNull(input.complement) }),
+    ...(input.city !== undefined && { city: asNull(input.city) }),
+    ...(input.state !== undefined && { state: asNull(input.state) }),
+    ...(input.zipCode !== undefined && { zipCode: digitsOrTrim(input.zipCode) }),
+    ...(input.logoUrl !== undefined && { logoUrl: asNull(input.logoUrl) }),
+  };
+}
+
+export async function listCooperativas() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(cooperativas).orderBy(desc(cooperativas.createdAt));
+}
+
+export async function getCooperativaByCnpj(cnpj: string) {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db
+    .select()
+    .from(cooperativas)
+    .where(eq(cooperativas.cnpj, digitsOrTrim(cnpj) ?? cnpj))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getCooperativaById(id: number) {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db.select().from(cooperativas).where(eq(cooperativas.id, id)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function createCooperativa(data: InsertCooperativa) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const normalized = normalizeCooperativa(data) as InsertCooperativa;
+  if (!normalized.cnpj) {
+    throw new Error("CNPJ é obrigatório");
+  }
+  const result = await db
+    .insert(cooperativas)
+    .values(normalized)
+    .onDuplicateKeyUpdate({ set: { ...normalized, updatedAt: new Date() } });
+
+  // Quando há upsert, lastInsertId pode ser 0; recuperar por CNPJ
+  const insertedId = result[0]?.insertId;
+  if (insertedId && insertedId > 0) return insertedId;
+  const existing = await getCooperativaByCnpj(normalized.cnpj ?? data.cnpj);
+  return existing?.id ?? null;
+}
+
+export async function updateCooperativa(id: number, data: Partial<InsertCooperativa>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const normalized = normalizeCooperativa(data);
+  await db
+    .update(cooperativas)
+    .set({ ...normalized, updatedAt: new Date() })
+    .where(eq(cooperativas.id, id));
+}
+
+export async function deleteCooperativa(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(cooperativas).where(eq(cooperativas.id, id));
+}
+
+export async function getCooperativaStats() {
+  const db = await getDb();
+  if (!db) {
+    return {
+      totals: { cooperados: 0, cooperadosAtivos: 0, contratos: 0 },
+      contracts: [] as Array<{ contractId: number; name: string; totalCooperados: number; totalAtivos: number }>,
+    };
+  }
+
+  const [totalCooperadosRow] = await db
+    .select({ total: sql<number>`COUNT(*)` })
+    .from(cooperados);
+
+  const [totalAtivosRow] = await db
+    .select({ total: sql<number>`COUNT(*)` })
+    .from(cooperados)
+    .where(eq(cooperados.status, "ativo"));
+
+  const [totalContractsRow] = await db
+    .select({ total: sql<number>`COUNT(*)` })
+    .from(contracts);
+
+  const contractRows = await db
+    .select({
+      contractId: contracts.id,
+      name: contracts.name,
+      totalCooperados: sql<number>`COUNT(${cooperados.id})`,
+      totalAtivos: sql<number>`SUM(CASE WHEN ${cooperados.status} = 'ativo' THEN 1 ELSE 0 END)`,
+    })
+    .from(contracts)
+    .leftJoin(cooperados, eq(contracts.id, cooperados.contractId))
+    .groupBy(contracts.id)
+    .orderBy(contracts.name);
+
+  return {
+    totals: {
+      cooperados: Number(totalCooperadosRow?.total ?? 0),
+      cooperadosAtivos: Number(totalAtivosRow?.total ?? 0),
+      contratos: Number(totalContractsRow?.total ?? 0),
+    },
+    contracts: contractRows.map((row) => ({
+      contractId: row.contractId,
+      name: row.name,
+      totalCooperados: Number(row.totalCooperados ?? 0),
+      totalAtivos: Number(row.totalAtivos ?? 0),
+    })),
+  };
+}
+
+async function getDefaultCooperativaId(dbClient: Awaited<ReturnType<typeof getDb>>) {
+  const row = await dbClient
+    .select({ id: cooperativas.id })
+    .from(cooperativas)
+    .orderBy(cooperativas.id)
+    .limit(1);
+  return row[0]?.id ?? null;
+}
+
+// ============================================================================
+// COOPERATIVA - HORÁRIO DE FUNCIONAMENTO
+// ============================================================================
+
+const DEFAULT_HOURS: Array<Omit<InsertCooperativaBusinessHour, "cooperativaId">> = [
+  { weekday: 0, openTime: "09:00", closeTime: "13:00", isClosed: true },
+  { weekday: 1, openTime: "08:00", closeTime: "18:00", isClosed: false },
+  { weekday: 2, openTime: "08:00", closeTime: "18:00", isClosed: false },
+  { weekday: 3, openTime: "08:00", closeTime: "18:00", isClosed: false },
+  { weekday: 4, openTime: "08:00", closeTime: "18:00", isClosed: false },
+  { weekday: 5, openTime: "08:00", closeTime: "17:00", isClosed: false },
+  { weekday: 6, openTime: "09:00", closeTime: "13:00", isClosed: true },
+];
+
+async function ensureBusinessHours(cooperativaId: number, dbClient: Awaited<ReturnType<typeof getDb>>) {
+  const existing = await dbClient
+    .select()
+    .from(cooperativaBusinessHours)
+    .where(eq(cooperativaBusinessHours.cooperativaId, cooperativaId));
+  if (existing.length >= 7) return;
+
+  const values = DEFAULT_HOURS.map((h) => ({
+    ...h,
+    cooperativaId,
+  }));
+
+  await dbClient.insert(cooperativaBusinessHours).values(values).onDuplicateKeyUpdate({
+    set: {
+      openTime: sql`VALUES(openTime)`,
+      closeTime: sql`VALUES(closeTime)`,
+      isClosed: sql`VALUES(isClosed)`,
+      updatedAt: new Date(),
+    },
+  });
+}
+
+export async function listBusinessHours(cooperativaId?: number) {
+  const db = await getDb();
+  if (!db) return [];
+  const coopId = cooperativaId ?? (await getDefaultCooperativaId(db));
+  if (!coopId) return [];
+  await ensureBusinessHours(coopId, db);
+  return await db
+    .select()
+    .from(cooperativaBusinessHours)
+    .where(eq(cooperativaBusinessHours.cooperativaId, coopId))
+    .orderBy(cooperativaBusinessHours.weekday);
+}
+
+export async function saveBusinessHours(cooperativaId: number, items: Array<InsertCooperativaBusinessHour>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.transaction(async (tx) => {
+    for (const item of items) {
+      await tx
+        .insert(cooperativaBusinessHours)
+        .values({
+          cooperativaId,
+          weekday: item.weekday,
+          openTime: item.openTime ?? null,
+          closeTime: item.closeTime ?? null,
+          isClosed: item.isClosed ?? false,
+        })
+        .onDuplicateKeyUpdate({
+          set: {
+            openTime: item.openTime ?? null,
+            closeTime: item.closeTime ?? null,
+            isClosed: item.isClosed ?? false,
+            updatedAt: new Date(),
+          },
+        });
+    }
+  });
+}
+
+// ============================================================================
+// COOPERATIVA - FERIADOS
+// ============================================================================
+
+function computeEaster(year: number) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function addDaysUTC(date: Date, days: number) {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+function formatDateUTC(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function generateNationalHolidays(year: number) {
+  const easter = computeEaster(year);
+  return [
+    { name: "Confraternização Universal", date: `${year}-01-01` },
+    { name: "Carnaval", date: formatDateUTC(addDaysUTC(easter, -47)) },
+    { name: "Sexta-feira Santa", date: formatDateUTC(addDaysUTC(easter, -2)) },
+    { name: "Tiradentes", date: `${year}-04-21` },
+    { name: "Dia do Trabalho", date: `${year}-05-01` },
+    { name: "Corpus Christi", date: formatDateUTC(addDaysUTC(easter, 60)) },
+    { name: "Independência do Brasil", date: `${year}-09-07` },
+    { name: "Nossa Senhora Aparecida", date: `${year}-10-12` },
+    { name: "Finados", date: `${year}-11-02` },
+    { name: "Proclamação da República", date: `${year}-11-15` },
+    { name: "Natal", date: `${year}-12-25` },
+  ];
+}
+
+async function ensureNationalHolidays(cooperativaId: number, year: number, dbClient: Awaited<ReturnType<typeof getDb>>) {
+  const existing = await dbClient
+    .select()
+    .from(cooperativaHolidays)
+    .where(eq(cooperativaHolidays.cooperativaId, cooperativaId));
+
+  const existingDates = new Set(
+    existing.map((h: any) => formatDateUTC(new Date(h.date)))
+  );
+
+  const toInsert = generateNationalHolidays(year).filter(
+    (h) => !existingDates.has(h.date)
+  );
+
+  if (toInsert.length === 0) return;
+
+  await dbClient.insert(cooperativaHolidays).values(
+    toInsert.map((h) => ({
+      cooperativaId,
+      date: h.date,
+      name: h.name,
+      isNational: true,
+      isRecurring: true,
+    }))
+  );
+}
+
+export async function listCooperativaHolidays(cooperativaId?: number, year?: number) {
+  const db = await getDb();
+  if (!db) return [];
+  const coopId = cooperativaId ?? (await getDefaultCooperativaId(db));
+  if (!coopId) return [];
+  const targetYear = year ?? new Date().getUTCFullYear();
+  await ensureNationalHolidays(coopId, targetYear, db);
+  return await db
+    .select()
+    .from(cooperativaHolidays)
+    .where(eq(cooperativaHolidays.cooperativaId, coopId))
+    .orderBy(cooperativaHolidays.date);
+}
+
+export async function createCooperativaHoliday(data: InsertCooperativaHoliday) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.insert(cooperativaHolidays).values(data);
+  return result[0].insertId;
+}
+
+export async function updateCooperativaHoliday(id: number, data: Partial<InsertCooperativaHoliday>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(cooperativaHolidays).set({ ...data, updatedAt: new Date() }).where(eq(cooperativaHolidays.id, id));
+}
+
+export async function deleteCooperativaHoliday(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(cooperativaHolidays).where(eq(cooperativaHolidays.id, id));
+}
+
+// ============================================================================
+// SETUP TICKETS
+// ============================================================================
+
+const COLOR_PALETTE = ["#0ea5e9", "#2563eb", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#f97316", "#d946ef", "#475569"];
+
+async function pickColor<TTable extends { color: any }>(
+  db: Awaited<ReturnType<typeof getDb>>,
+  table: { color: any },
+  fallback?: string
+) {
+  if (!db) return fallback ?? "#2563eb";
+  const rows = await db.select({ color: (table as any).color }).from(table as any);
+  const used = new Set((rows || []).map((r: any) => (r.color ?? "").toLowerCase()).filter(Boolean));
+  const available = COLOR_PALETTE.find((c) => !used.has(c.toLowerCase()));
+  if (available) return available;
+  // Se todas usadas, gera aleatória (ainda dentro da paleta)
+  return COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
+}
+
+export async function listTicketStatuses() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(ticketStatuses).orderBy(ticketStatuses.name);
+}
+
+export async function createTicketStatus(data: InsertTicketStatus) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.insert(ticketStatuses).values(data);
+  return result[0].insertId;
+}
+
+export async function updateTicketStatus(id: number, data: Partial<InsertTicketStatus>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(ticketStatuses).set({ ...data, updatedAt: new Date() }).where(eq(ticketStatuses.id, id));
+}
+
+export async function deleteTicketStatus(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(ticketStatuses).where(eq(ticketStatuses.id, id));
+}
+
+export async function listTicketServiceTypes() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(ticketServiceTypes).orderBy(ticketServiceTypes.name);
+}
+
+export async function createTicketServiceType(data: InsertTicketServiceType) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const color = data.color && data.color.trim().length > 0 ? data.color : await pickColor(db, ticketServiceTypes);
+  const payload = { ...data, color };
+  const result = await db.insert(ticketServiceTypes).values(payload);
+  return result[0].insertId;
+}
+
+export async function updateTicketServiceType(id: number, data: Partial<InsertTicketServiceType>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(ticketServiceTypes).set({ ...data, updatedAt: new Date() }).where(eq(ticketServiceTypes.id, id));
+}
+
+export async function deleteTicketServiceType(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(ticketServiceTypes).where(eq(ticketServiceTypes.id, id));
+}
+
+export async function listTicketTypes() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(ticketTypes).orderBy(ticketTypes.name);
+}
+
+export async function createTicketType(data: InsertTicketType) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const color = data.color && data.color.trim().length > 0 ? data.color : await pickColor(db, ticketTypes);
+  const isDefault = !!data.isDefault;
+  const [result] = await db.insert(ticketTypes).values({ ...data, color, isDefault }).onDuplicateKeyUpdate({ set: { ...data, color, isDefault } });
+  const insertedId = result.insertId;
+  if (isDefault && insertedId) {
+    await db.update(ticketTypes).set({ isDefault: false }).where(ne(ticketTypes.id, insertedId));
+    await db.update(ticketTypes).set({ isDefault: true }).where(eq(ticketTypes.id, insertedId));
+  }
+  return insertedId;
+}
+
+export async function updateTicketType(id: number, data: Partial<InsertTicketType>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const color = data.color && data.color.trim().length > 0 ? data.color : undefined;
+  const isDefault = data.isDefault;
+  await db.update(ticketTypes).set({ ...data, ...(color ? { color } : {}), updatedAt: new Date() }).where(eq(ticketTypes.id, id));
+  if (isDefault) {
+    await db.update(ticketTypes).set({ isDefault: false }).where(ne(ticketTypes.id, id));
+    await db.update(ticketTypes).set({ isDefault: true }).where(eq(ticketTypes.id, id));
+  }
+}
+
+export async function deleteTicketType(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(ticketTypes).where(eq(ticketTypes.id, id));
+}
+
+export async function listTicketCriticities() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(ticketCriticities).orderBy(ticketCriticities.name);
+}
+
+export async function createTicketCriticity(data: InsertTicketCriticity) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const color = data.color && data.color.trim().length > 0 ? data.color : await pickColor(db, ticketCriticities);
+  const isDefault = !!data.isDefault;
+  const [result] = await db.insert(ticketCriticities).values({ ...data, color, isDefault }).onDuplicateKeyUpdate({ set: { ...data, color, isDefault } });
+  const insertedId = result.insertId;
+  if (isDefault && insertedId) {
+    await db.update(ticketCriticities).set({ isDefault: false }).where(ne(ticketCriticities.id, insertedId));
+    await db.update(ticketCriticities).set({ isDefault: true }).where(eq(ticketCriticities.id, insertedId));
+  }
+  return insertedId;
+}
+
+export async function updateTicketCriticity(id: number, data: Partial<InsertTicketCriticity>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const color = data.color && data.color.trim().length > 0 ? data.color : undefined;
+  const isDefault = data.isDefault;
+  await db.update(ticketCriticities).set({ ...data, ...(color ? { color } : {}), updatedAt: new Date() }).where(eq(ticketCriticities.id, id));
+  if (isDefault) {
+    await db.update(ticketCriticities).set({ isDefault: false }).where(ne(ticketCriticities.id, id));
+    await db.update(ticketCriticities).set({ isDefault: true }).where(eq(ticketCriticities.id, id));
+  }
+}
+
+export async function deleteTicketCriticity(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(ticketCriticities).where(eq(ticketCriticities.id, id));
+}
+
+// ============================================================================
 // COOPERADOS
 // ============================================================================
 
@@ -909,18 +1402,153 @@ export async function getCooperadoById(id: number) {
 export async function getCooperadoByPhone(phone: string) {
   const db = await getDb();
   if (!db) return undefined;
-  
+
+  const digits = phone.replace(/\D/g, "");
+  const variants = new Set<string>();
+  if (digits) variants.add(digits);
+  // sem DDI
+  if (DEFAULT_COUNTRY_CODE && digits.startsWith(DEFAULT_COUNTRY_CODE)) {
+    variants.add(digits.slice(DEFAULT_COUNTRY_CODE.length));
+  }
+  // últimos 11 dígitos (ex: DDD + número)
+  if (digits.length > 11) {
+    variants.add(digits.slice(-11));
+  }
+
+  // Regra Brasil: se vier sem o '9' depois do DDD, gerar variante com o 9.
+  // Ex.: 55 85 96297500 -> gerar 55 85 9 6297500
+  // Mantemos o original para match direto (não forçar troca).
+  const addNineAfterDdd = (full: string, hasDdi: boolean) => {
+    const ddi = hasDdi ? DEFAULT_COUNTRY_CODE : "";
+    const body = hasDdi ? full.slice(DEFAULT_COUNTRY_CODE.length) : full;
+    if (body.length === 10) {
+      const ddd = body.slice(0, 2);
+      const rest = body.slice(2);
+      variants.add(`${ddi}${ddd}9${rest}`);
+    }
+  };
+  if (DEFAULT_COUNTRY_CODE && digits.startsWith(DEFAULT_COUNTRY_CODE)) {
+    addNineAfterDdd(digits, true);
+  } else {
+    addNineAfterDdd(digits, false);
+  }
+
+  const variantList = Array.from(variants);
+  if (variantList.length === 0) return undefined;
+
+  // Compara por número normalizado no banco (remove +, -, espaço, parênteses).
+  const phoneNormalizedExpr = sql`REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${cooperadoPhones.phone}, '+', ''), '-', ''), ' ', ''), '(', ''), ')', '')`;
+  const coopWhatsExpr = sql`REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${cooperados.whatsappNumber}, '+', ''), '-', ''), ' ', ''), '(', ''), ')', '')`;
+  const variantConditionsPhones =
+    variantList.length === 1
+      ? [sql`${phoneNormalizedExpr} = ${variantList[0]}`]
+      : variantList.map((v) => sql`${phoneNormalizedExpr} = ${v}`);
+  const variantConditionsCoop =
+    variantList.length === 1
+      ? [sql`${coopWhatsExpr} = ${variantList[0]}`]
+      : variantList.map((v) => sql`${coopWhatsExpr} = ${v}`);
+
   const result = await db
     .select({ cooperado: cooperados })
     .from(cooperadoPhones)
     .innerJoin(cooperados, eq(cooperadoPhones.cooperadoId, cooperados.id))
-    .where(and(
-      eq(cooperadoPhones.phone, phone),
-      eq(cooperadoPhones.isActive, true)
-    ))
+    .where(
+      and(
+        variantConditionsPhones.length === 1 ? variantConditionsPhones[0] : or(...variantConditionsPhones),
+        or(eq(cooperadoPhones.isActive, true), isNull(cooperadoPhones.isActive))
+      )
+    )
     .limit(1);
-  
-  return result.length > 0 ? result[0].cooperado : undefined;
+
+  if (result.length > 0) return result[0].cooperado;
+
+  // Fallback: procurar direto no whatsappNumber do cooperado (sem depender de cooperado_phones)
+  const resultCoop = await db
+    .select()
+    .from(cooperados)
+    .where(variantConditionsCoop.length === 1 ? variantConditionsCoop[0] : or(...variantConditionsCoop))
+    .limit(1);
+
+  return resultCoop.length > 0 ? resultCoop[0] : undefined;
+}
+
+export async function findOpenTicketByPhone(phone: string) {
+  const db = await getDb();
+  if (!db) return null;
+
+  const digits = phone.replace(/\D/g, "");
+  const variants = new Set<string>();
+  if (digits) variants.add(digits);
+  if (DEFAULT_COUNTRY_CODE && digits.startsWith(DEFAULT_COUNTRY_CODE)) {
+    variants.add(digits.slice(DEFAULT_COUNTRY_CODE.length));
+  }
+  if (digits.length > 11) {
+    variants.add(digits.slice(-11));
+  }
+  // variante com 9 após DDD
+  const addNineAfterDdd = (full: string, hasDdi: boolean) => {
+    const ddi = hasDdi ? DEFAULT_COUNTRY_CODE : "";
+    const body = hasDdi ? full.slice(DEFAULT_COUNTRY_CODE.length) : full;
+    if (body.length === 10) {
+      const ddd = body.slice(0, 2);
+      const rest = body.slice(2);
+      variants.add(`${ddi}${ddd}9${rest}`);
+    }
+  };
+  if (DEFAULT_COUNTRY_CODE && digits.startsWith(DEFAULT_COUNTRY_CODE)) {
+    addNineAfterDdd(digits, true);
+  } else {
+    addNineAfterDdd(digits, false);
+  }
+
+  const variantList = Array.from(variants);
+  if (variantList.length === 0) return null;
+
+  const phoneNormalizedExpr = sql`REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${cooperadoPhones.phone}, '+', ''), '-', ''), ' ', ''), '(', ''), ')', '')`;
+  const variantConditions =
+    variantList.length === 1
+      ? [sql`${phoneNormalizedExpr} = ${variantList[0]}`]
+      : variantList.map((v) => sql`${phoneNormalizedExpr} = ${v}`);
+
+  const statusOpen = [
+    "aberto",
+    "em_andamento",
+    "aguardando_cooperado",
+    "aguardando_departamento",
+    "resolvido",
+  ] as const;
+  const descriptionMatches = variantList.map(
+    (v) =>
+      or(
+        like(tickets.description, `%tel:${v}%`),
+        like(tickets.description, `%wa_id:${v}%`),
+        like(tickets.description, `%display:${v}%`)
+      )
+  );
+
+  const res = await db
+    .select({ ticket: tickets })
+    .from(tickets)
+    .leftJoin(
+      cooperadoPhones,
+      and(
+        eq(cooperadoPhones.cooperadoId, tickets.cooperadoId),
+        or(eq(cooperadoPhones.isActive, true), isNull(cooperadoPhones.isActive))
+      )
+    )
+    .where(
+      and(
+        inArray(tickets.status, statusOpen),
+        or(
+          variantConditions.length === 1 ? variantConditions[0] : or(...variantConditions),
+          descriptionMatches.length === 1 ? descriptionMatches[0] : or(...descriptionMatches)
+        )
+      )
+    )
+    .orderBy(desc(tickets.updatedAt))
+    .limit(1);
+
+  return res.length > 0 ? res[0].ticket : null;
 }
 
 export async function createCooperado(cooperado: InsertCooperado) {
@@ -1189,6 +1817,7 @@ export async function getAllTickets(filters?: {
   cooperadoId?: number;
   page?: number;
   pageSize?: number;
+  onlyOpen?: boolean;
 }) {
   const db = await getDb();
   if (!db) return [];
@@ -1196,11 +1825,36 @@ export async function getAllTickets(filters?: {
   const page = Math.max(filters?.page ?? 1, 1);
   const pageSize = Math.min(Math.max(filters?.pageSize ?? DEFAULT_LIST_PAGE_SIZE, 1), MAX_LIST_PAGE_SIZE);
 
-  let query = db.select().from(tickets);
+  let query = db
+    .select({
+      ...tickets,
+      cooperadoName: cooperados.name,
+      cooperadoWhatsApp: cooperados.whatsappNumber,
+      cooperadoPhonePreferred: sql<string | null>`COALESCE(${cooperadoPhones.phone}, ${cooperados.whatsappNumber})`,
+    })
+    .from(tickets)
+    .leftJoin(cooperados, eq(cooperados.id, tickets.cooperadoId))
+    .leftJoin(
+      cooperadoPhones,
+      and(
+        eq(cooperadoPhones.cooperadoId, tickets.cooperadoId),
+        eq(cooperadoPhones.isActive, true)
+      )
+    );
   
   const conditions = [];
   if (filters?.status) {
     conditions.push(eq(tickets.status, filters.status as any));
+  }
+  if (filters?.onlyOpen) {
+    const openStatuses = [
+      "aberto",
+      "em_andamento",
+      "aguardando_cooperado",
+      "aguardando_departamento",
+      "resolvido",
+    ] as const;
+    conditions.push(inArray(tickets.status, openStatuses));
   }
   if (filters?.departmentId) {
     conditions.push(eq(tickets.currentDepartmentId, filters.departmentId));
@@ -1611,6 +2265,231 @@ export async function bulkImportContracts(
   });
 
   return results;
+}
+
+// ============================================================================
+// EMAIL SETUP
+// ============================================================================
+
+const DEFAULT_EMAIL_TEST_LOG_LIMIT = 20;
+
+export async function listEmailAccounts() {
+  const db = await getDb();
+  if (!db) return [];
+
+  return await db
+    .select()
+    .from(emailAccounts)
+    .orderBy(desc(emailAccounts.isDefault), desc(emailAccounts.updatedAt));
+}
+
+export async function getEmailAccountById(id: number): Promise<EmailAccount | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db.select().from(emailAccounts).where(eq(emailAccounts.id, id)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+async function clearDefaultEmailAccounts(db: DatabaseInstance, exceptId?: number) {
+  const query = db.update(emailAccounts).set({ isDefault: false });
+  if (exceptId) {
+    await query.where(ne(emailAccounts.id, exceptId));
+  } else {
+    await query;
+  }
+}
+
+export async function createEmailAccount(data: InsertEmailAccount) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const payload: InsertEmailAccount = {
+    ...data,
+    name: normalizeText(data.name),
+    email: normalizeText(data.email),
+    fromAddress: data.fromAddress ? normalizeText(data.fromAddress) : data.email,
+    replyTo: data.replyTo ? normalizeText(data.replyTo) : null,
+    signature: data.signature ?? null,
+    status: data.status ?? "inactive",
+    isDefault: data.isDefault ?? false,
+    defaultContractId: data.defaultContractId ?? null,
+  };
+
+  const [result] = await db.insert(emailAccounts).values(payload);
+  const id = Number(result.insertId);
+
+  if (payload.isDefault) {
+    await clearDefaultEmailAccounts(db, id);
+    await db.update(emailAccounts).set({ isDefault: true }).where(eq(emailAccounts.id, id));
+  }
+
+  return id;
+}
+
+export async function updateEmailAccount(id: number, data: Partial<InsertEmailAccount>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const normalized: Partial<InsertEmailAccount> = {
+    ...data,
+    ...(data.name && { name: normalizeText(data.name) }),
+    ...(data.email && { email: normalizeText(data.email) }),
+    ...(data.fromAddress && { fromAddress: normalizeText(data.fromAddress) }),
+    ...(data.replyTo !== undefined && {
+      replyTo: data.replyTo ? normalizeText(data.replyTo) : null,
+    }),
+    ...(data.defaultContractId !== undefined && { defaultContractId: data.defaultContractId ?? null }),
+  };
+
+  await db.update(emailAccounts).set(normalized).where(eq(emailAccounts.id, id));
+
+  if (data.isDefault) {
+    await clearDefaultEmailAccounts(db, id);
+    await db.update(emailAccounts).set({ isDefault: true }).where(eq(emailAccounts.id, id));
+  }
+}
+
+export async function setDefaultEmailAccount(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  await clearDefaultEmailAccounts(db, id);
+  await db.update(emailAccounts).set({ isDefault: true }).where(eq(emailAccounts.id, id));
+}
+
+export async function upsertEmailCredential(data: InsertEmailCredential) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const existing = await db
+    .select()
+    .from(emailCredentials)
+    .where(and(eq(emailCredentials.accountId, data.accountId), eq(emailCredentials.protocol, data.protocol)))
+    .limit(1);
+
+  if (existing.length > 0) {
+    await db
+      .update(emailCredentials)
+      .set({
+        host: data.host,
+        port: data.port,
+        secure: data.secure,
+        authType: data.authType,
+        username: data.username,
+        passwordEncrypted: data.passwordEncrypted ?? null,
+        oauthRefreshTokenEncrypted: data.oauthRefreshTokenEncrypted ?? null,
+        oauthAccessTokenEncrypted: data.oauthAccessTokenEncrypted ?? null,
+        lastValidatedAt: data.lastValidatedAt ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(emailCredentials.id, existing[0].id));
+    return existing[0].id;
+  }
+
+  const [result] = await db.insert(emailCredentials).values(data);
+  return Number(result.insertId);
+}
+
+export async function addEmailTestLog(data: InsertEmailTestLog) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const [result] = await db.insert(emailTestLogs).values({
+    ...data,
+    message: data.message ?? null,
+    details: data.details ?? null,
+  });
+  return Number(result.insertId);
+}
+
+export async function getRecentEmailTestLogs(accountId: number, limit = DEFAULT_EMAIL_TEST_LOG_LIMIT) {
+  const db = await getDb();
+  if (!db) return [];
+
+  const safeLimit = Math.max(1, Math.min(limit, 100));
+  return await db
+    .select()
+    .from(emailTestLogs)
+    .where(eq(emailTestLogs.accountId, accountId))
+    .orderBy(desc(emailTestLogs.createdAt))
+    .limit(safeLimit);
+}
+
+export async function recordEmailEvent(data: InsertEmailEvent) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const [result] = await db.insert(emailEvents).values(data);
+  return Number(result.insertId);
+}
+
+export async function addEmailAttachment(data: InsertEmailAttachment) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const [result] = await db.insert(emailAttachments).values(data);
+  return Number(result.insertId);
+}
+
+export async function getEmailCredential(accountId: number, protocol: "smtp" | "imap" | "pop3"): Promise<EmailCredential | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db
+    .select()
+    .from(emailCredentials)
+    .where(and(eq(emailCredentials.accountId, accountId), eq(emailCredentials.protocol, protocol)))
+    .limit(1);
+
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function markEmailCredentialValidated(id: number) {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(emailCredentials).set({ lastValidatedAt: new Date() }).where(eq(emailCredentials.id, id));
+}
+
+export async function updateEmailAccountStatus(id: number, status: "inactive" | "testing" | "active" | "error") {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(emailAccounts).set({ status, updatedAt: new Date() }).where(eq(emailAccounts.id, id));
+}
+
+export async function getDefaultEmailAccount(): Promise<EmailAccount | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db
+    .select()
+    .from(emailAccounts)
+    .where(eq(emailAccounts.isDefault, true))
+    .limit(1);
+
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function getEmailEventByMessageId(messageId: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db
+    .select()
+    .from(emailEvents)
+    .where(eq(emailEvents.messageId, messageId))
+    .limit(1);
+
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function setEmailEventTicket(eventId: number, ticketId: number) {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(emailEvents)
+    .set({ ticketId, status: "received" as any, updatedAt: new Date() } as any)
+    .where(eq(emailEvents.id, eventId));
 }
 
 // Nota: Importação de usuários não é suportada via CSV

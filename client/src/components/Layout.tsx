@@ -34,7 +34,9 @@ export function Layout({ children }: LayoutProps) {
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar />
       <main className="flex-1 overflow-y-auto">
-        <div className="container py-6">{children}</div>
+        <div className="container max-w-none w-full px-0 py-6">
+          {children}
+        </div>
       </main>
     </div>
   );

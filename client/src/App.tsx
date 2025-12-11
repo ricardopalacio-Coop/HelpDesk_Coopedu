@@ -13,16 +13,17 @@ import Contratos from "@/pages/Contratos";
 import Departamentos from "@/pages/Departamentos";
 import RelatoriosPlaceholder from "@/pages/RelatoriosPlaceholder";
 import WhatsAppChat from "@/pages/WhatsAppChat";
-import WhatsApp from "@/pages/WhatsApp";
 import Configuracoes from "@/pages/Configuracoes";
 import ComponentShowcase from "@/pages/ComponentShowcase";
 import SettingsAPIs from "@/pages/settings/APIs";
-import SettingsEmpresa from "@/pages/settings/Empresa";
+import SettingsCooperativa from "@/pages/settings/Empresa";
 import SettingsImportacoes from "@/pages/settings/Importacoes";
 import SettingsMensagensAutomaticas from "@/pages/settings/MensagensAutomaticas";
 import SettingsPerfilUsuario from "@/pages/settings/PerfilUsuario";
-import SettingsTiposAtendimentos from "@/pages/settings/TiposAtendimentos";
 import SettingsUsuarios from "@/pages/settings/Usuarios";
+import SettingsSetupWhatsApp from "@/pages/settings/SetupWhatsApp";
+import SettingsSetupTickets from "@/pages/settings/SetupTickets";
+import SettingsSetupEmails from "@/pages/settings/SetupEmails";
 import ValidarAcesso from "@/pages/ValidarAcesso";
 import NotFound from "@/pages/NotFound";
 
@@ -46,17 +47,20 @@ const protectedRoutes: RouteDefinition[] = [
   { path: "/contratos", component: Contratos },
   { path: "/departamentos", component: Departamentos },
   { path: "/relatorios", component: RelatoriosPlaceholder },
-  { path: "/whatsapp", component: WhatsApp },
+  { path: "/whatsapp", component: SettingsSetupWhatsApp },
   { path: "/whatsapp-chat", component: WhatsAppChat },
   { path: "/configuracoes", component: Configuracoes },
   { path: "/component-showcase", component: ComponentShowcase },
   { path: "/settings/usuarios", component: SettingsUsuarios },
   { path: "/settings/perfil-usuario", component: SettingsPerfilUsuario },
-  { path: "/settings/empresa", component: SettingsEmpresa },
+  { path: "/settings/cooperativa", component: SettingsCooperativa },
+  { path: "/settings/empresa", component: SettingsCooperativa }, // legado
   { path: "/settings/mensagens-automaticas", component: SettingsMensagensAutomaticas },
-  { path: "/settings/tipos-atendimentos", component: SettingsTiposAtendimentos },
   { path: "/settings/importacoes", component: SettingsImportacoes },
   { path: "/settings/apis", component: SettingsAPIs },
+  { path: "/settings/setup-whatsapp", component: SettingsSetupWhatsApp },
+  { path: "/settings/setup-tickets", component: SettingsSetupTickets },
+  { path: "/settings/setup-emails", component: SettingsSetupEmails },
 ];
 
 interface ProtectedRouteProps {

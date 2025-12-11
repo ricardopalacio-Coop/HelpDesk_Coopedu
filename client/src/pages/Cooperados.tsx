@@ -12,13 +12,15 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { trpc } from "@/lib/trpc";
-import { Plus, Pencil, Trash2, Search, FileSpreadsheet, FileText, X, ArrowUpDown, ArrowUp, ArrowDown, CheckCircle2, AlertCircle, Loader2, CreditCard, Receipt, Award } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, FileSpreadsheet, FileText, X, ArrowUpDown, ArrowUp, ArrowDown, CheckCircle2, AlertCircle, Loader2, CreditCard, Receipt, Award, Users, Eye } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import * as XLSX from 'xlsx';
 import { ESTADOS_BRASIL } from "../../../shared/brasil";
@@ -74,7 +76,7 @@ export default function Cooperados() {
   const [associationDate, setAssociationDate] = useState("");
   const [position, setPosition] = useState("");
   const [status, setStatus] = useState("ativo");
-  const [contractId, setContractId] = useState("");
+  const [contractId, setContractId] = useState("sem_contrato");
   const [email, setEmail] = useState("");
   
   // Telefones
@@ -164,6 +166,22 @@ export default function Cooperados() {
   // Estados para exclusão
   const [openDelete, setOpenDelete] = useState(false);
   const [deletingCooperado, setDeletingCooperado] = useState<Cooperado | null>(null);
+
+  // Não Cooperado
+  const [openNonCoop, setOpenNonCoop] = useState(false);
+  const [nonCoopMode, setNonCoopMode] = useState<"create" | "edit">("create");
+  const [editingNonCoopId, setEditingNonCoopId] = useState<number | null>(null);
+  const [nonCoopCategoria, setNonCoopCategoria] = useState<"parceiro" | "fornecedor" | "pessoa_fisica">("parceiro");
+  const [nonCoopPessoaTipo, setNonCoopPessoaTipo] = useState<"pf" | "pj">("pf");
+  const [nonCoopNome, setNonCoopNome] = useState("");
+  const [nonCoopDocumento, setNonCoopDocumento] = useState("");
+  const [nonCoopContato, setNonCoopContato] = useState("");
+  const [nonCoopTelefone, setNonCoopTelefone] = useState("");
+  const [nonCoopObs, setNonCoopObs] = useState("");
+  const [nonCoopList, setNonCoopList] = useState<
+    Array<{ id: number; categoria: string; pessoaTipo: "pf" | "pj"; nome: string; documento?: string; contato?: string; telefone?: string; observacoes?: string; createdAt: Date }>
+  >([]);
+  const [showNonCoopTable, setShowNonCoopTable] = useState(false);
   
   // Estados para filtros
   const [searchTerm, setSearchTerm] = useState("");
@@ -200,6 +218,68 @@ export default function Cooperados() {
     },
   });
   
+  const resetNonCoopForm = () => {
+    setNonCoopCategoria("parceiro");
+    setNonCoopPessoaTipo("pf");
+    setNonCoopNome("");
+    setNonCoopDocumento("");
+    setNonCoopContato("");
+    setNonCoopTelefone("");
+    setNonCoopObs("");
+    setEditingNonCoopId(null);
+    setNonCoopMode("create");
+  };
+
+  const handleSubmitNonCoop = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nonCoopNome.trim()) {
+      toast.error("Informe o nome do Não Cooperado");
+      return;
+    }
+    const payload = {
+      id: editingNonCoopId ?? Date.now(),
+      categoria: nonCoopCategoria,
+      pessoaTipo: nonCoopPessoaTipo,
+      nome: nonCoopNome.trim(),
+      documento: nonCoopDocumento.trim() || undefined,
+      contato: nonCoopContato.trim() || undefined,
+      telefone: nonCoopTelefone.trim() || undefined,
+      observacoes: nonCoopObs.trim() || undefined,
+      createdAt: editingNonCoopId
+        ? nonCoopList.find((i) => i.id === editingNonCoopId)?.createdAt ?? new Date()
+        : new Date(),
+    };
+    setNonCoopList((prev) => {
+      if (editingNonCoopId) {
+        return prev.map((i) => (i.id === editingNonCoopId ? payload : i));
+      }
+      return [...prev, payload];
+    });
+    resetNonCoopForm();
+    setOpenNonCoop(false);
+    setShowNonCoopTable(true);
+    toast.success("Registro salvo como Não Cooperado (somente local).");
+  };
+
+  const handleEditNonCoop = (id: number) => {
+    const item = nonCoopList.find((i) => i.id === id);
+    if (!item) return;
+    setNonCoopMode("edit");
+    setEditingNonCoopId(id);
+    setNonCoopCategoria(item.categoria as any);
+    setNonCoopPessoaTipo(item.pessoaTipo);
+    setNonCoopNome(item.nome);
+    setNonCoopDocumento(item.documento || "");
+    setNonCoopContato(item.contato || "");
+    setNonCoopTelefone(item.telefone || "");
+    setNonCoopObs(item.observacoes || "");
+    setOpenNonCoop(true);
+  };
+
+  const handleDeleteNonCoop = (id: number) => {
+    setNonCoopList((prev) => prev.filter((i) => i.id !== id));
+  };
+
   const deleteMutation = trpc.cooperados.delete.useMutation({
     onSuccess: () => {
       toast.success("Cooperado excluído com sucesso!");
@@ -219,7 +299,7 @@ export default function Cooperados() {
     setAssociationDate("");
     setPosition("");
     setStatus("ativo");
-    setContractId("");
+  setContractId("sem_contrato");
     setEmail("");
     setWhatsappCountryCode("+55");
     setWhatsappNumber("");
@@ -245,6 +325,11 @@ export default function Cooperados() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     
+    const parsedContractId = contractId && contractId !== "sem_contrato"
+      ? Number(contractId)
+      : undefined;
+    const safeContractId = Number.isNaN(parsedContractId as number) ? undefined : parsedContractId;
+
     const cooperadoData = {
       registrationNumber: parseInt(registrationNumber),
       name,
@@ -253,7 +338,7 @@ export default function Cooperados() {
       associationDate: associationDate || undefined,
       position: position || undefined,
       status: status as "ativo" | "inativo" | "desligado",
-      contractId: contractId === "sem_contrato" ? undefined : parseInt(contractId),
+      contractId: safeContractId,
       email: email || undefined,
       whatsappNumber: whatsappNumber ? `${whatsappCountryCode} ${whatsappNumber}` : undefined,
       secondaryPhone: secondaryPhone ? `${secondaryCountryCode} ${secondaryPhone}` : undefined,
@@ -487,6 +572,12 @@ export default function Cooperados() {
                 <FileText className="h-4 w-4 mr-2" />
                 Exportar CSV
               </Button>
+              {nonCoopList.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => setShowNonCoopTable((v) => !v)}>
+                  {showNonCoopTable ? "Ocultar Não Cooperados" : "Ver Não Cooperados"}
+                </Button>
+              )}
+
               <Dialog open={openCreate} onOpenChange={setOpenCreate}>
                 <DialogTrigger asChild>
                   <Button size="sm" className="gap-2" onClick={() => {
@@ -947,10 +1038,148 @@ export default function Cooperados() {
                   </form>
                 </DialogContent>
               </Dialog>
+              <Dialog
+                open={openNonCoop}
+                onOpenChange={(v) => {
+                  setOpenNonCoop(v);
+                  if (!v) resetNonCoopForm();
+                }}
+              >
+                <DialogTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => {
+                      resetNonCoopForm();
+                      setNonCoopMode("create");
+                      setOpenNonCoop(true);
+                    }}
+                  >
+                    <Users className="h-4 w-4" />
+                    Criar Não Cooperado
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>{nonCoopMode === "create" ? "Criar Não Cooperado" : "Editar Não Cooperado"}</DialogTitle>
+                    <DialogDescription>Cadastre parceiros/fornecedores ou pessoas físicas/jurídicas não cooperadas.</DialogDescription>
+                  </DialogHeader>
+                  <form className="space-y-4" onSubmit={handleSubmitNonCoop}>
+                    <div className="space-y-2">
+                      <Label>Categoria</Label>
+                      <Select value={nonCoopCategoria} onValueChange={(v) => setNonCoopCategoria(v as any)}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Selecione a categoria" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="parceiro">Parceiro</SelectItem>
+                          <SelectItem value="fornecedor">Fornecedor</SelectItem>
+                          <SelectItem value="pessoa_fisica">Pessoa Física (geral)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Pessoa</Label>
+                      <RadioGroup value={nonCoopPessoaTipo} onValueChange={(v) => setNonCoopPessoaTipo(v as "pf" | "pj")} className="flex gap-4">
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem value="pf" id="pf" />
+                          <Label htmlFor="pf">Pessoa Física</Label>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem value="pj" id="pj" />
+                          <Label htmlFor="pj">Pessoa Jurídica</Label>
+                        </div>
+                      </RadioGroup>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Nome / Identificação</Label>
+                      <Input value={nonCoopNome} onChange={(e) => setNonCoopNome(e.target.value)} placeholder="Informe o nome" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <Label>{nonCoopPessoaTipo === "pf" ? "CPF" : "CNPJ"}</Label>
+                        <Input
+                          value={nonCoopDocumento}
+                          onChange={(e) => setNonCoopDocumento(e.target.value)}
+                          placeholder={nonCoopPessoaTipo === "pf" ? "000.000.000-00" : "00.000.000/0000-00"}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Telefone (se disponível)</Label>
+                        <Input value={nonCoopTelefone} onChange={(e) => setNonCoopTelefone(e.target.value)} placeholder="Ex.: +55 85 99999-0000" />
+                      </div>
+                    </div>
+                    {nonCoopPessoaTipo === "pj" && (
+                      <div className="space-y-2">
+                        <Label>Nome do contato</Label>
+                        <Input value={nonCoopContato} onChange={(e) => setNonCoopContato(e.target.value)} placeholder="Responsável na empresa" />
+                      </div>
+                    )}
+                    <div className="space-y-2">
+                      <Label>Observações</Label>
+                      <Textarea value={nonCoopObs} onChange={(e) => setNonCoopObs(e.target.value)} placeholder="Anotações adicionais" />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" type="button" onClick={() => { setOpenNonCoop(false); resetNonCoopForm(); }}>
+                        Cancelar
+                      </Button>
+                      <Button type="submit">Salvar</Button>
+                    </div>
+                  </form>
+                </DialogContent>
+              </Dialog>
+              {nonCoopList.length > 0 && (
+                <Button variant="ghost" size="icon" onClick={() => setShowNonCoopTable((v) => !v)} aria-label="Ver Não Cooperados">
+                  <Eye className="h-4 w-4" />
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
         <CardContent>
+          {showNonCoopTable && (
+            <div className="mb-4 rounded-lg border bg-muted/40 p-3">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4" />
+                  <span className="font-semibold text-sm">Não Cooperados (local)</span>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setShowNonCoopTable(false)}>
+                  Esconder
+                </Button>
+              </div>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead>Nome</TableHead>
+                      <TableHead>Criado em</TableHead>
+                      <TableHead className="w-24 text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {nonCoopList.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell className="capitalize">{item.categoria.replace("_", " ")}</TableCell>
+                        <TableCell>{item.nome}</TableCell>
+                        <TableCell>{new Date(item.createdAt).toLocaleString("pt-BR")}</TableCell>
+                        <TableCell className="flex justify-end gap-2">
+                          <Button variant="ghost" size="icon" onClick={() => handleEditNonCoop(item.id)} aria-label="Editar não cooperado">
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => handleDeleteNonCoop(item.id)} aria-label="Excluir não cooperado">
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
           {/* Filtros */}
           <Card className="mb-6 border-2">
             <CardHeader>

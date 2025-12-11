@@ -66,6 +66,112 @@ export const departments = mysqlTable("departments", {
 });
 
 // ============================================================================
+// COOPERATIVA
+// ============================================================================
+
+export const cooperativas = mysqlTable("cooperativas", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  cnpj: varchar("cnpj", { length: 20 }).notNull(),
+  email: varchar("email", { length: 255 }),
+  phone: varchar("phone", { length: 32 }),
+  whatsapp: varchar("whatsapp", { length: 32 }),
+  street: varchar("street", { length: 255 }),
+  addressNumber: varchar("addressNumber", { length: 20 }),
+  neighborhood: varchar("neighborhood", { length: 255 }),
+  complement: varchar("complement", { length: 255 }),
+  city: varchar("city", { length: 255 }),
+  state: varchar("state", { length: 2 }),
+  zipCode: varchar("zipCode", { length: 10 }),
+  logoUrl: text("logoUrl"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  cnpjIdx: uniqueIndex("cooperativas_cnpj_unique").on(table.cnpj),
+}));
+
+export const cooperativaBusinessHours = mysqlTable("cooperativa_business_hours", {
+  id: int("id").autoincrement().primaryKey(),
+  cooperativaId: int("cooperativaId").references(() => cooperativas.id, { onDelete: "cascade" }),
+  weekday: int("weekday").notNull(), // 0=Domingo ... 6=Sábado
+  openTime: varchar("openTime", { length: 5 }),
+  closeTime: varchar("closeTime", { length: 5 }),
+  isClosed: boolean("isClosed").default(false).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  uniqueDay: uniqueIndex("cooperativa_hours_unique_day").on(table.cooperativaId, table.weekday),
+}));
+
+export const cooperativaHolidays = mysqlTable("cooperativa_holidays", {
+  id: int("id").autoincrement().primaryKey(),
+  cooperativaId: int("cooperativaId").references(() => cooperativas.id, { onDelete: "cascade" }),
+  date: date("date").notNull(),
+  name: varchar("name", { length: 255 }).notNull(),
+  isNational: boolean("isNational").default(false).notNull(),
+  isRecurring: boolean("isRecurring").default(false).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  uniqueDate: uniqueIndex("cooperativa_holidays_unique_date").on(table.cooperativaId, table.date, table.name),
+}));
+
+// ============================================================================
+// SETUP DE TICKETS
+// ============================================================================
+
+export const ticketStatuses = mysqlTable("ticket_statuses", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  slaMinutes: int("slaMinutes"),
+  color: varchar("color", { length: 32 }),
+  isActive: boolean("isActive").default(true).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  nameIdx: uniqueIndex("ticket_statuses_name_unique").on(table.name),
+}));
+
+export const ticketServiceTypes = mysqlTable("ticket_service_types", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  acronym: varchar("acronym", { length: 20 }).notNull().default(""),
+  department: varchar("department", { length: 255 }).notNull().default("Atendimento"),
+  slaMinutes: int("slaMinutes"),
+  color: varchar("color", { length: 32 }),
+  isActive: boolean("isActive").default(true).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  nameIdx: uniqueIndex("ticket_service_types_name_unique").on(table.name),
+}));
+
+export const ticketTypes = mysqlTable("ticket_types", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  color: varchar("color", { length: 32 }),
+  isDefault: boolean("isDefault").default(false).notNull(),
+  isActive: boolean("isActive").default(true).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  nameIdx: uniqueIndex("ticket_types_name_unique").on(table.name),
+}));
+
+export const ticketCriticities = mysqlTable("ticket_criticities", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  slaMinutes: int("slaMinutes"),
+  color: varchar("color", { length: 32 }),
+  isDefault: boolean("isDefault").default(false).notNull(),
+  isActive: boolean("isActive").default(true).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  nameIdx: uniqueIndex("ticket_criticities_name_unique").on(table.name),
+}));
+
+// ============================================================================
 // COOPERADOS
 // ============================================================================
 
@@ -269,6 +375,84 @@ export const quickMessages = mysqlTable("quick_messages", {
 });
 
 // ============================================================================
+// EMAIL SETUP
+// ============================================================================
+
+export const emailAccounts = mysqlTable("email_accounts", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  email: varchar("email", { length: 320 }).notNull(),
+  fromAddress: varchar("fromAddress", { length: 320 }),
+  replyTo: varchar("replyTo", { length: 320 }),
+  signature: text("signature"),
+  isDefault: boolean("isDefault").default(false).notNull(),
+  status: mysqlEnum("status", ["inactive", "testing", "active", "error"]).default("inactive").notNull(),
+  departmentId: int("departmentId").references(() => departments.id),
+  reasonId: int("reasonId").references(() => attendanceReasons.id),
+  ticketTypeId: int("ticketTypeId").references(() => ticketTypes.id),
+  criticityId: int("criticityId").references(() => ticketCriticities.id),
+  defaultContractId: int("defaultContractId").references(() => contracts.id),
+  maxAttachmentMb: int("maxAttachmentMb").default(10).notNull(),
+  reopenClosedPolicy: mysqlEnum("reopenClosedPolicy", ["reopen", "bounce"]).default("reopen").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  emailIdx: uniqueIndex("email_accounts_email_unique").on(table.email),
+}));
+
+export const emailCredentials = mysqlTable("email_credentials", {
+  id: int("id").autoincrement().primaryKey(),
+  accountId: int("accountId").notNull().references(() => emailAccounts.id, { onDelete: "cascade" }),
+  protocol: mysqlEnum("protocol", ["smtp", "imap", "pop3"]).notNull(),
+  host: varchar("host", { length: 255 }).notNull(),
+  port: int("port").notNull(),
+  secure: mysqlEnum("secure", ["none", "starttls", "ssl"]).default("ssl").notNull(),
+  authType: mysqlEnum("authType", ["password", "oauth"]).default("password").notNull(),
+  username: varchar("username", { length: 255 }).notNull(),
+  passwordEncrypted: text("passwordEncrypted"),
+  oauthRefreshTokenEncrypted: text("oauthRefreshTokenEncrypted"),
+  oauthAccessTokenEncrypted: text("oauthAccessTokenEncrypted"),
+  lastValidatedAt: timestamp("lastValidatedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({
+  uniqueAccountProtocol: uniqueIndex("email_credentials_account_protocol_unique").on(table.accountId, table.protocol),
+}));
+
+export const emailTestLogs = mysqlTable("email_test_logs", {
+  id: int("id").autoincrement().primaryKey(),
+  accountId: int("accountId").notNull().references(() => emailAccounts.id, { onDelete: "cascade" }),
+  type: mysqlEnum("type", ["smtp", "imap", "pop3"]).notNull(),
+  success: boolean("success").default(false).notNull(),
+  message: text("message"),
+  details: json("details"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const emailEvents = mysqlTable("email_events", {
+  id: int("id").autoincrement().primaryKey(),
+  accountId: int("accountId").notNull().references(() => emailAccounts.id, { onDelete: "cascade" }),
+  direction: mysqlEnum("direction", ["inbound", "outbound"]).notNull(),
+  status: mysqlEnum("status", ["received", "sent", "failed", "skipped"]).notNull(),
+  messageId: varchar("messageId", { length: 255 }),
+  inReplyTo: varchar("inReplyTo", { length: 255 }),
+  subject: varchar("subject", { length: 500 }),
+  ticketId: int("ticketId").references(() => tickets.id, { onDelete: "set null" }),
+  error: text("error"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const emailAttachments = mysqlTable("email_attachments", {
+  id: int("id").autoincrement().primaryKey(),
+  eventId: int("eventId").notNull().references(() => emailEvents.id, { onDelete: "cascade" }),
+  fileName: varchar("fileName", { length: 255 }).notNull(),
+  mimeType: varchar("mimeType", { length: 255 }).notNull(),
+  sizeBytes: int("sizeBytes").default(0).notNull(),
+  storageUrl: text("storageUrl"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+// ============================================================================
 // TYPES
 // ============================================================================
 
@@ -283,6 +467,21 @@ export type InsertUserProfileType = typeof userProfileTypes.$inferInsert;
 
 export type Department = typeof departments.$inferSelect;
 export type InsertDepartment = typeof departments.$inferInsert;
+
+export type Cooperativa = typeof cooperativas.$inferSelect;
+export type InsertCooperativa = typeof cooperativas.$inferInsert;
+
+export type TicketStatus = typeof ticketStatuses.$inferSelect;
+export type InsertTicketStatus = typeof ticketStatuses.$inferInsert;
+
+export type TicketServiceType = typeof ticketServiceTypes.$inferSelect;
+export type InsertTicketServiceType = typeof ticketServiceTypes.$inferInsert;
+
+export type TicketType = typeof ticketTypes.$inferSelect;
+export type InsertTicketType = typeof ticketTypes.$inferInsert;
+
+export type TicketCriticity = typeof ticketCriticities.$inferSelect;
+export type InsertTicketCriticity = typeof ticketCriticities.$inferInsert;
 
 export type Cooperado = typeof cooperados.$inferSelect;
 export type InsertCooperado = typeof cooperados.$inferInsert;
@@ -319,3 +518,18 @@ export type InsertWhatsappSession = typeof whatsappSessions.$inferInsert;
 
 export type QuickMessage = typeof quickMessages.$inferSelect;
 export type InsertQuickMessage = typeof quickMessages.$inferInsert;
+
+export type EmailAccount = typeof emailAccounts.$inferSelect;
+export type InsertEmailAccount = typeof emailAccounts.$inferInsert;
+
+export type EmailCredential = typeof emailCredentials.$inferSelect;
+export type InsertEmailCredential = typeof emailCredentials.$inferInsert;
+
+export type EmailTestLog = typeof emailTestLogs.$inferSelect;
+export type InsertEmailTestLog = typeof emailTestLogs.$inferInsert;
+
+export type EmailEvent = typeof emailEvents.$inferSelect;
+export type InsertEmailEvent = typeof emailEvents.$inferInsert;
+
+export type EmailAttachment = typeof emailAttachments.$inferSelect;
+export type InsertEmailAttachment = typeof emailAttachments.$inferInsert;
