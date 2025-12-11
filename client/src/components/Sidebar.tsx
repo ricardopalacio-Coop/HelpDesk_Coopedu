@@ -86,9 +86,42 @@ const navigation: NavItem[] = [
     roles: ["admin"],
     submenu: [
       {
-        name: "Usuários",
-        href: "/settings/usuarios",
-        icon: Users,
+        name: "Cadastros",
+        icon: Briefcase,
+        submenu: [
+          {
+            name: "Cooperativa",
+            href: "/settings/cooperativa",
+            icon: Building2,
+          },
+          {
+            name: "Usuários",
+            href: "/settings/usuarios",
+            icon: Users,
+          },
+        ],
+      },
+      {
+        name: "Comunicações",
+        icon: MessageCircle,
+        submenu: [
+          {
+            name: "Setup WhatsApp",
+            href: "/settings/setup-whatsapp",
+            icon: Plug,
+          },
+          {
+            name: "Setup E-mails",
+            href: "/settings/setup-emails",
+            icon: Plug,
+          },
+          {
+            name: "APIs",
+            href: "/settings/apis",
+            icon: Plug,
+            inDevelopment: true,
+          },
+        ],
       },
       {
         name: "Perfil do Usuário",
@@ -97,24 +130,9 @@ const navigation: NavItem[] = [
         inDevelopment: true,
       },
       {
-        name: "Cooperativa",
-        href: "/settings/cooperativa",
-        icon: Briefcase,
-      },
-      {
         name: "Mensagens Automáticas",
         href: "/settings/mensagens-automaticas",
         icon: MessageCircle,
-      },
-      {
-        name: "Setup WhatsApp",
-        href: "/settings/setup-whatsapp",
-        icon: Plug,
-      },
-      {
-        name: "Setup E-mails",
-        href: "/settings/setup-emails",
-        icon: Plug,
       },
       {
         name: "Setup dos Tickets",
@@ -125,12 +143,6 @@ const navigation: NavItem[] = [
         name: "Importações",
         href: "/settings/importacoes",
         icon: Upload,
-      },
-      {
-        name: "APIs",
-        href: "/settings/apis",
-        icon: Plug,
-        inDevelopment: true,
       },
     ],
   },
@@ -222,7 +234,11 @@ export default function Sidebar() {
       return;
     }
     const matchWithSub = filteredNavigation.find(
-      (item) => item.submenu && item.submenu.some((sub) => sub.href === location)
+      (item) =>
+        item.submenu &&
+        item.submenu.some(
+          (sub) => sub.href === location || sub.submenu?.some((child) => child.href === location)
+        )
     );
     if (matchWithSub) {
       setActiveItem(matchWithSub.name);
@@ -247,7 +263,7 @@ export default function Sidebar() {
             <HeaderLogo expanded={expanded} />
             <button
               onClick={() => setExpanded((c) => !c)}
-              className="p-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white transition-all absolute -right-3 top-1/2 -translate-y-1/2 shadow-lg shadow-blue-900/50 border border-blue-400 z-20 hover:scale-110"
+              className="p-1.5 rounded-full bg-[#0b2f63] hover:bg-[#0a2753] text-white transition-all absolute -right-3 top-1/2 -translate-y-1/2 shadow-lg shadow-[#061a33]/70 border border-[#13407d] z-20 hover:scale-110"
               aria-label="Alternar menu"
             >
               {expanded ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
@@ -260,7 +276,9 @@ export default function Sidebar() {
               const hasSubmenu = !!item.submenu?.length;
               const isOpen = openSubmenu === item.name;
               const isActive = activeItem === item.name && !hasSubmenu ? true : item.href === location;
-              const isSubActive = !!item.submenu?.some((sub) => sub.href === location);
+              const isSubActive = !!item.submenu?.some(
+                (sub) => sub.href === location || sub.submenu?.some((child) => child.href === location)
+              );
 
               return (
                 <SidebarItem
@@ -271,9 +289,13 @@ export default function Sidebar() {
                   onToggle={() => setOpenSubmenu(isOpen ? null : item.name)}
                   hasSubmenu={hasSubmenu}
                 >
-                  {item.submenu?.map((sub) => (
-                    <SubItem key={sub.name} item={sub} isActive={location === sub.href} />
-                  ))}
+                  {item.submenu?.map((sub) =>
+                    sub.submenu?.length ? (
+                      <NestedSubmenu key={sub.name} item={sub} currentPath={location} />
+                    ) : (
+                      <SubItem key={sub.name} item={sub} isActive={location === sub.href} />
+                    )
+                  )}
                 </SidebarItem>
               );
             })}
@@ -463,6 +485,50 @@ function SidebarItem({
       >
         {content}
       </Link>
+    </li>
+  );
+}
+
+function NestedSubmenu({ item, currentPath }: { item: NavItem; currentPath: string }) {
+  const { expanded } = useSidebarContext();
+  const [open, setOpen] = useState(item.submenu?.some((sub) => sub.href === currentPath) || false);
+
+  return (
+    <li>
+      <button
+        type="button"
+        className={cn(
+          "w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/50 text-sm transition-colors group",
+          open && "bg-slate-800/60 text-white"
+        )}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <div className="flex items-center gap-3">
+          <span className="text-slate-500 group-hover:text-yellow-400 transition-colors">
+            <item.icon className="h-4 w-4" />
+          </span>
+          <span className={cn(!expanded && "sr-only")}>{item.name}</span>
+        </div>
+        <ChevronDown
+          size={14}
+          className={cn(
+            "transition-transform duration-300",
+            open ? "rotate-180 text-yellow-400" : "text-slate-400"
+          )}
+        />
+      </button>
+      <div
+        className={cn(
+          "overflow-hidden transition-all duration-300 ease-in-out",
+          open ? "max-h-64 opacity-100" : "max-h-0 opacity-0"
+        )}
+      >
+        <ul className="pl-4 ml-2 mt-1 space-y-1 border-l border-slate-800/60">
+          {item.submenu?.map((sub) => (
+            <SubItem key={sub.name} item={sub} isActive={currentPath === sub.href} />
+          ))}
+        </ul>
+      </div>
     </li>
   );
 }

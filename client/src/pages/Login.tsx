@@ -346,15 +346,6 @@ const Login = () => {
                 <div className="space-y-2">
                   <div className="flex justify-between ml-1">
                     <label className="text-xs uppercase font-bold text-blue-400 tracking-wider">Senha</label>
-                    {isAuthOnly && (
-                      <button
-                        type="button"
-                        onClick={() => switchMode("forgot")}
-                        className="text-xs text-slate-400 hover:text-white transition-colors"
-                      >
-                        Esqueceu?
-                      </button>
-                    )}
                   </div>
                   <div className="relative group/input">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
@@ -453,26 +444,6 @@ const Login = () => {
             </form>
 
             <div className="mt-6 text-center text-sm text-slate-400 space-y-2">
-              {mode === "login" && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => switchMode("register")}
-                    className="text-blue-300 hover:text-white font-semibold transition-colors"
-                  >
-                    Criar conta
-                  </button>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => switchMode("forgot")}
-                      className="text-slate-400 hover:text-white transition-colors"
-                    >
-                      Esqueceu sua senha?
-                    </button>
-                  </div>
-                </>
-              )}
               {mode === "register" && (
                 <button
                   type="button"
@@ -504,7 +475,7 @@ const Login = () => {
       </div>
 
       <div className="absolute bottom-4 text-center w-full z-10 pointer-events-none">
-        <p className="text-slate-600 text-[10px] uppercase tracking-[0.2em]">Help Desk Cooperativas © 2025</p>
+        <p className="text-slate-600 text-[10px] uppercase tracking-[0.2em]">HELP DESK COOPERATIVA - 2025 - COOPEDU</p>
       </div>
     </div>
   );
