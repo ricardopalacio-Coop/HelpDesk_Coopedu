@@ -109,3 +109,7 @@ temp/
 # Script local com senha
 INICIAR_LOCAL.bat
 Backup/
+
+# Venv local
+venv/
+__pycache__/

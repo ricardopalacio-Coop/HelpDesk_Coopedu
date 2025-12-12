@@ -54,6 +54,8 @@ async function ensureMigrations(connectionString: string) {
     return;
   }
 
+  // --- ALTERAÇÃO AQUI: Migrações automáticas desativadas para uso com drizzle-kit push ---
+  /*
   try {
     const connection = await mysql.createConnection(connectionString);
     const migratorDb = drizzle(connection);
@@ -66,6 +68,10 @@ async function ensureMigrations(connectionString: string) {
   } catch (error) {
     logger.error("[Database] Failed to run migrations", { error: (error as Error)?.message });
   }
+  */
+  
+  // Apenas marcamos como true para não travar a lógica
+  migrationsApplied = true; 
 }
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
@@ -1001,7 +1007,7 @@ export async function getCooperativaStats() {
     totals: {
       cooperados: Number(totalCooperadosRow?.total ?? 0),
       cooperadosAtivos: Number(totalAtivosRow?.total ?? 0),
-      contratos: Number(totalContractsRow?.total ?? 0),
+      contracts: Number(totalContractsRow?.total ?? 0),
     },
     contracts: contractRows.map((row) => ({
       contractId: row.contractId,

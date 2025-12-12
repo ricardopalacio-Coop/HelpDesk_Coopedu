@@ -1,21 +1,30 @@
-2025/12/11-13:17:16.572 3094 Reusing MANIFEST C:\Users\ricar\DevCoopedu\HelpDeskCoopedu_new\HelpDesk_Coopedu\HelpDesk_Coopedu\.wwebjs_auth\session-helpdesk-coopedu-qr\Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb/MANIFEST-000001
-2025/12/11-13:17:16.572 3094 Recovering log #274
-2025/12/11-13:17:16.586 3094 Reusing old log C:\Users\ricar\DevCoopedu\HelpDeskCoopedu_new\HelpDesk_Coopedu\HelpDesk_Coopedu\.wwebjs_auth\session-helpdesk-coopedu-qr\Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb/000274.log 
-2025/12/11-13:17:16.586 3094 Delete type=2 #270
-2025/12/11-13:17:16.586 3094 Delete type=2 #271
-2025/12/11-13:17:16.586 3094 Delete type=2 #272
-2025/12/11-13:17:16.586 3094 Delete type=2 #275
-2025/12/11-13:17:18.252 6ef4 Level-0 table #281: started
-2025/12/11-13:17:18.259 6ef4 Level-0 table #281: 623579 bytes OK
-2025/12/11-13:17:18.259 6ef4 Delete type=0 #274
-2025/12/11-13:17:18.260 6ef4 Manual compaction at level-0 from '\x008\x00\x00\x00' @ 72057594037927935 : 1 .. '\x009\x00\x00\x00' @ 0 : 0; will stop at (end)
-2025/12/11-13:17:18.302 3094 Compacting 1@1 + 3@2 files
-2025/12/11-13:17:18.348 3094 Generated table #282@1: 56522 keys, 2225659 bytes
-2025/12/11-13:17:18.401 3094 Generated table #283@1: 42616 keys, 2209945 bytes
-2025/12/11-13:17:18.416 3094 Generated table #284@1: 12936 keys, 613303 bytes
-2025/12/11-13:17:18.416 3094 Compacted 1@1 + 3@2 files => 5048907 bytes
-2025/12/11-13:17:18.416 3094 compacted to: files[ 0 0 3 0 0 0 0 ]
-2025/12/11-13:17:18.416 3094 Delete type=2 #276
-2025/12/11-13:17:18.417 3094 Delete type=2 #277
-2025/12/11-13:17:18.417 3094 Delete type=2 #278
-2025/12/11-13:17:18.417 3094 Delete type=2 #281
+2025/12/12-07:54:51.605 a478 Reusing MANIFEST C:\Users\ricar\DevCoopedu\HelpDeskCoopedu_new\HelpDesk_Coopedu\HelpDesk_Coopedu\.wwebjs_auth\session-helpdesk-coopedu-qr\Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb/MANIFEST-000001
+2025/12/12-07:54:51.605 a478 Recovering log #280
+2025/12/12-07:54:51.625 a478 Reusing old log C:\Users\ricar\DevCoopedu\HelpDeskCoopedu_new\HelpDesk_Coopedu\HelpDesk_Coopedu\.wwebjs_auth\session-helpdesk-coopedu-qr\Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb/000280.log 
+2025/12/12-07:54:52.839 a478 Level-0 table #287: started
+2025/12/12-07:54:52.846 a478 Level-0 table #287: 587482 bytes OK
+2025/12/12-07:54:52.847 a478 Delete type=0 #280
+2025/12/12-07:54:52.847 a478 Manual compaction at level-0 from '\x009\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00:\x00\x00\x00' @ 0 : 0; will stop at (end)
+2025/12/12-07:54:52.894 a478 Compacting 1@1 + 3@2 files
+2025/12/12-07:54:52.940 a478 Generated table #288@1: 56996 keys, 2225954 bytes
+2025/12/12-07:54:53.022 a478 Generated table #289@1: 43458 keys, 2212008 bytes
+2025/12/12-07:54:53.041 a478 Generated table #290@1: 13885 keys, 675505 bytes
+2025/12/12-07:54:53.041 a478 Compacted 1@1 + 3@2 files => 5113467 bytes
+2025/12/12-07:54:53.041 a478 compacted to: files[ 0 0 3 0 0 0 0 ]
+2025/12/12-07:54:53.042 a478 Delete type=2 #282
+2025/12/12-07:54:53.042 a478 Delete type=2 #283
+2025/12/12-07:54:53.042 a478 Delete type=2 #284
+2025/12/12-07:54:53.042 a478 Delete type=2 #287
+2025/12/12-07:55:11.077 a478 Level-0 table #292: started
+2025/12/12-07:55:11.096 a478 Level-0 table #292: 1002014 bytes OK
+2025/12/12-07:55:11.097 a478 Delete type=0 #286
+2025/12/12-07:55:11.104 a478 Compacting 1@1 + 3@2 files
+2025/12/12-07:55:11.141 a478 Generated table #293@1: 56465 keys, 2227179 bytes
+2025/12/12-07:55:11.170 a478 Generated table #294@1: 45130 keys, 2214237 bytes
+2025/12/12-07:55:11.179 a478 Generated table #295@1: 15176 keys, 779394 bytes
+2025/12/12-07:55:11.179 a478 Compacted 1@1 + 3@2 files => 5220810 bytes
+2025/12/12-07:55:11.180 a478 compacted to: files[ 0 0 3 0 0 0 0 ]
+2025/12/12-07:55:11.180 a478 Delete type=2 #288
+2025/12/12-07:55:11.180 a478 Delete type=2 #289
+2025/12/12-07:55:11.180 a478 Delete type=2 #290
+2025/12/12-07:55:11.180 a478 Delete type=2 #292

@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  # 1. Banco de Dados Local (Simula o do Zeabur)
+  db:
+    image: mysql:8.0
+    container_name: mysql_local
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: app_db  # Nome do seu banco
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # 2. Sua Aplicação (Opcional: use para testar se o Dockerfile quebra)
+  app:
+    build: .
+    container_name: app_local
+    ports:
+      - "8080:8080"
+    environment:
+      - DATABASE_URL=mysql://root:root@db:3306/app_db
+      - NODE_ENV=development
+    depends_on:
+      db:
+        condition: service_healthy
+    # Monta o código local para hot-reload se necessário,
+    # mas usa as dependências do container
+    volumes:
+      - .:/app
+      - /app/node_modules
+
+volumes:
+  mysql_data:
