@@ -5,7 +5,7 @@ import { publicProcedure, router } from "./_core/trpc";
 import * as db from "./db";
 import { cooperadosRouter } from "./routers/cooperados";
 import { contractsRouter } from "./routers/contracts";
-import { departmentsRouter } from "./routers/departments";
+import { departmentsRouter, attendanceReasonsRouter } from "./routers/departments";
 import { ticketsRouter } from "./routers/tickets";
 import { whatsappRouter } from "./routers/whatsapp";
 import { importRouter } from "./routers/import";
@@ -51,6 +51,7 @@ export const appRouter = router({
   ticketSetup: ticketSetupRouter,
   emailSetup: emailSetupRouter,
   email: emailRouter,
+  attendanceReasons: attendanceReasonsRouter,
 });
 
 export type AppRouter = typeof appRouter;

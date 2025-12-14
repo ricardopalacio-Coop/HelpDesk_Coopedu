@@ -81,6 +81,7 @@ export async function getDb() {
       await ensureMigrations(process.env.DATABASE_URL);
       _db = drizzle(process.env.DATABASE_URL);
       await syncSupabaseUsersToDatabase();
+      await ensureTicketStatusesSeeded();
     } catch (error) {
       logger.warn("[Database] Failed to connect", { error: (error as Error)?.message });
       _db = null;
@@ -637,6 +638,8 @@ export async function createSystemUser(input: UserInput) {
           redirectTo,
         }
       );
+
+
 
       if (error) {
         if (error.message?.includes("already registered")) {
@@ -2530,4 +2533,43 @@ export async function deleteQuickMessage(id: number) {
   if (!db) throw new Error("Database not available");
   
   await db.delete(quickMessages).where(eq(quickMessages.id, id));
+}
+
+export async function deleteTicket(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(tickets).where(eq(tickets.id, id));
+}
+
+// ==================== SEEDING AUTOMÁTICO ====================
+
+const INITIAL_STATUSES = [
+  { name: "aberto", slaMinutes: 120, color: "#ef4444" }, // Vermelho
+  { name: "em_andamento", slaMinutes: 240, color: "#3b82f6" }, // Azul
+  { name: "aguardando_cooperado", slaMinutes: 1440, color: "#f97316" }, // Laranja
+  { name: "aguardando_departamento", slaMinutes: 1440, color: "#8b5cf6" }, // Roxo
+  { name: "resolvido", slaMinutes: 0, color: "#22c55e" }, // Verde
+  { name: "fechado", slaMinutes: 0, color: "#64748b" }, // Cinza
+  { name: "fechado_sem_interacao", slaMinutes: 0, color: "#94a3b8" } // Cinza claro
+];
+
+export async function ensureTicketStatusesSeeded() {
+  const db = await getDb();
+  if (!db) return;
+
+  try {
+    const count = await db.select({ count: sql<number>`count(*)` }).from(ticketStatuses);
+    if (count[0].count === 0) {
+      logger.info("[Database] Seeding initial ticket statuses...");
+      for (const status of INITIAL_STATUSES) {
+        await db.insert(ticketStatuses).values({
+          ...status,
+          isActive: true
+        });
+      }
+      logger.info("[Database] Ticket statuses seeded successfully.");
+    }
+  } catch (error) {
+    logger.error("[Database] Failed to seed ticket statuses", { error });
+  }
 }

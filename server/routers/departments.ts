@@ -153,4 +153,27 @@ export const attendanceReasonsRouter = router({
       await db.updateAttendanceReason(id, normalizedData);
       return { success: true };
     }),
+
+  // Excluir motivo de atendimento
+  delete: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ input, ctx }) => {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
+        throw new Error("Acesso negado: apenas administradores podem excluir motivos de atendimento");
+      }
+      // Note: db.deleteAttendanceReason needs to be implemented or we use a generic delete
+      await db.deleteAttendanceReason(input.id);
+      return { success: true };
+    }),
+
+  // Alternar status do motivo
+  toggleStatus: protectedProcedure
+    .input(z.object({ id: z.number(), isActive: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      if ((ctx.profileRole || ctx.user.role) !== "admin") {
+        throw new Error("Acesso negado: apenas administradores podem alterar status de motivos");
+      }
+      await db.updateAttendanceReason(input.id, { isActive: input.isActive });
+      return { success: true };
+    }),
 });

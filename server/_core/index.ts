@@ -8,6 +8,8 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { handleWebhookEvent, handleWebhookVerification } from "../whatsapp/service";
 import { startEmailPolling } from "../email/receiver";
+import { getActiveType } from "../whatsapp/config";
+import { initializeQrSession } from "../whatsapp/serviceQr";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -99,6 +101,15 @@ async function startServer() {
 
   // Inicia polling de e-mails (IMAP) em background
   startEmailPolling();
+
+  // Inicializa WhatsApp QR se estiver ativo
+  const activeType = await getActiveType();
+  if (activeType === "qr") {
+    console.log("[WhatsApp] Inicializando sessão QR automática...");
+    initializeQrSession().catch((err) => {
+      console.error("[WhatsApp] Falha ao inicializar QR no boot:", err);
+    });
+  }
 }
 
 startServer().catch(console.error);

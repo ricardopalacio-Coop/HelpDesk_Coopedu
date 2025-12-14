@@ -112,4 +112,7 @@ Backup/
 
 # Venv local
 venv/
-__pycache__/
+__pycache__/.wwebjs_auth/
+node_modules/
+
+.wwebjs_cache/

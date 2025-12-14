@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { protectedProcedure, router, isAdminOrManager } from "../_core/trpc";
 import { logUserAction } from "../_core/audit";
 import * as db from "../db";
 
@@ -177,6 +177,47 @@ export const ticketsRouter = router({
       return { success: true };
     }),
 
+  // Atualizar detalhes do ticket (Motivo, Prioridade)
+  updateDetails: protectedProcedure
+    .input(z.object({
+        id: z.number(),
+        reasonId: z.number().optional(),
+        priority: z.enum(["baixa", "media", "alta", "urgente"]).optional(),
+    }))
+    .mutation(async ({ input, ctx }) => {
+        const { id, reasonId, priority } = input;
+        
+        const ticket = await db.getTicketById(id);
+        if (!ticket) throw new Error("Ticket não encontrado");
+
+        const updates: any = {};
+        if (reasonId) updates.reasonId = reasonId;
+        if (priority) updates.priority = priority;
+
+        if (Object.keys(updates).length === 0) return { success: true };
+
+        await db.updateTicket(id, updates);
+
+        // Histórico
+        if (priority && priority !== ticket.priority) {
+            await db.createTicketHistory({
+                ticketId: id,
+                userId: ctx.user.id,
+                action: "priority_change",
+                oldValue: ticket.priority,
+                newValue: priority,
+                comment: "Alteração de prioridade via interface",
+            });
+        }
+        
+        // Se mudou motivo, idealmente registrar tambem, mas o action pode ser generico 'update'
+        // ou adicionar 'reason_change' no enum do banco se existir.
+        // Vou usar 'update' generico se não houver um especifico, ou reusar um existente.
+        // O schema viewed anterior não mostrou todos actions. Assumindo update simples.
+
+        return { success: true };
+    }),
+
   deleteMany: protectedProcedure
     .input(z.object({
       ids: z.array(z.number()).min(1),
@@ -202,6 +243,28 @@ export const ticketsRouter = router({
         page: "/tickets",
         action: `deleteMany count=${input.ids.length} ids=${input.ids.join(",")}`,
       }).catch(() => undefined);
+      return { success: true };
+    }),
+
+  hardDeleteMany: protectedProcedure
+    .input(z.object({
+      ids: z.array(z.number()).min(1),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      // Apenas Admins podem excluir definitivamente
+      if (!isAdminOrManager(ctx)) {
+        throw new Error("Acesso negado: Apenas administradores e gerentes podem excluir tickets definitivamente.");
+      }
+
+      for (const id of input.ids) {
+        await db.deleteTicket(id);
+        
+        await logUserAction({
+          ctx,
+          page: "/tickets",
+          action: `hardDelete ticketId=${id}`,
+        }).catch(() => undefined);
+      }
       return { success: true };
     }),
 
@@ -295,6 +358,25 @@ export const ticketsRouter = router({
           mediaUrl: input.mediaUrl || null,
           isFromWhatsapp: false,
         });
+
+        // Automação: Se responder, muda status para Em Atendimento
+        const ticket = await db.getTicketById(input.ticketId);
+        if (ticket && (ticket.status === "aberto" || ticket.status === "aguardando_departamento")) {
+           // Mapeando para ENUM: EM ATENDIMENTO
+           // Ajustar conforme necessidade real do usuario (usar ID 2 se for tabela relacional no futuro)
+           // Por enquanto o schema usa ENUM 'em_andamento'
+           const newStatus = "em_andamento";
+           
+           await db.updateTicket(input.ticketId, { status: newStatus });
+           await db.createTicketHistory({
+             ticketId: input.ticketId,
+             userId: ctx.user.id,
+             action: "status_change",
+             oldValue: ticket.status,
+             newValue: newStatus,
+             comment: "Status atualizado automaticamente ao responder",
+           });
+        }
         
         return { id };
       }),

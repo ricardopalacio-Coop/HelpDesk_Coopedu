@@ -593,26 +593,37 @@ async function handleIncomingMessageQr(message: Message) {
     const ticketByPhone = await db.findOpenTicketByPhone(phone);
     if (ticketByPhone) {
       ticket = ticketByPhone;
+      // Se achou ticket e não tinha cooperado identificado, tenta vincular agora
       if (!cooperado && ticketByPhone.cooperadoId) {
         cooperado = await db.getCooperadoById(ticketByPhone.cooperadoId);
       }
     }
   }
 
-  if (!ticket) {
+  // Se já existe ticket aberto, apenas anexa a mensagem (THREADING)
+  // Se já existe ticket aberto, apenas anexa a mensagem (THREADING)
+  if (ticket) {
+    logger.info(`[WhatsApp-QR] Anexando mensagem ao ticket existente #${ticket.protocol}`);
+  } 
+  
+  // Se NÃO existe ticket, cria um novo
+  else {
     let contractId = cooperado?.contractId || (await db.getSpecialContract())?.id;
     if (!contractId) {
       const allContracts = await db.getAllContracts({ status: "ativo" });
       contractId = allContracts[0]?.id;
     }
+    
     if (!contractId) {
       logger.error("[WhatsApp-QR] Nenhum contrato disponível para criar ticket");
+      console.log("[WhatsApp-QR-DEBUG] Falha: Sem contrato ativo encontrado.");
       return;
     }
 
     const departments = await db.getAllDepartments();
     const atendimentoDept =
       departments.find((d) => d.name?.toLowerCase() === "atendimento") || departments[0];
+      
     if (!atendimentoDept) {
       logger.error("[WhatsApp-QR] Nenhum departamento disponível para criar ticket");
       return;
@@ -621,7 +632,7 @@ async function handleIncomingMessageQr(message: Message) {
     let reasons = await db.getAllAttendanceReasons();
     let defaultReason = reasons[0];
     if (!defaultReason) {
-      const newId = await db.createAttendanceReason({
+       const newId = await db.createAttendanceReason({
         name: "Atendimento WhatsApp",
         description: "Criado automaticamente para integração WhatsApp",
         slaHours: 48,
@@ -630,35 +641,39 @@ async function handleIncomingMessageQr(message: Message) {
       reasons = await db.getAllAttendanceReasons();
       defaultReason = reasons.find(r => r.id === newId) || reasons[0];
     }
-    if (!defaultReason) {
-      logger.error("[WhatsApp-QR] Nenhum motivo de atendimento disponível");
-      return;
-    }
 
+    const INITIAL_PRIORITY = "media";
+
+    logger.info("[WhatsApp-QR] Criando novo ticket (Automático)");
     const result = await db.createTicket({
       cooperadoId: cooperado?.id || null,
       contractId,
-      reasonId: defaultReason.id,
+      reasonId: defaultReason.id || 1,
       description: `Atendimento via WhatsApp (QR) - tel:${phone} - ${messageText.substring(0, 80)}`,
-      priority: "media",
+      priority: INITIAL_PRIORITY,
       currentDepartmentId: atendimentoDept.id,
       status: "aberto",
+      openedAt: new Date(),
     });
 
-    ticket = await db.getTicketById(Number(result.id));
-
-    if (ticket?.id && ticket.assignedTo) {
-      await createTicketHistory({
-        ticketId: Number(ticket.id),
-        userId: Number(ticket.assignedTo),
-        action: "ticket_created_whatsapp_qr",
-        oldValue: null,
-        newValue: ticket.protocol,
-        comment: "Ticket criado automaticamente via WhatsApp (QR)",
-      });
+    if (result) {
+        // Enviar mensagem de boas vindas
+        await sendQrMessage(phone, `Olá! Seu atendimento foi registrado com o protocolo *${result.protocol}*. Em breve um de nossos atendentes irá responder.`);
+        
+        // Atualizar a variável ticket para usar na inserção da mensagem abaixo
+        ticket = await db.getTicketById(Number(result.id));
+        
+        if (ticket?.id && ticket.assignedTo) {
+            await db.createTicketHistory({
+                ticketId: Number(ticket.id),
+                userId: Number(ticket.assignedTo),
+                action: "ticket_created_whatsapp_qr",
+                oldValue: null,
+                newValue: ticket.protocol,
+                comment: "Ticket criado automaticamente via WhatsApp (QR)",
+            });
+        }
     }
-
-    await sendQrMessage(phone, `Olá! Seu atendimento foi registrado com o protocolo *${result.protocol}*. Em breve um de nossos atendentes irá responder.`);
   }
 
   if (!ticket) {
@@ -666,6 +681,7 @@ async function handleIncomingMessageQr(message: Message) {
     return;
   }
 
+  // Anexar mensagem ao ticket (seja novo ou existente)
   await db.createTicketMessage({
     ticketId: Number(ticket.id),
     senderType: "cooperado",
@@ -675,17 +691,15 @@ async function handleIncomingMessageQr(message: Message) {
     isFromWhatsapp: true,
   });
 
-  await db.updateTicket(Number(ticket.id), { status: "em_andamento" });
+  // Atualizar status para em_andamento se estiver fechado (o que não deveria acontecer aqui pela logica acima)
+  // Mas se for threading em ticket aberto, mantemos status atual ou definimos regra.
+  // O requisito diz: "Enquanto o ticket... não possuir status Fechado: anexar... não criar novos".
+  // E "Status Inicial: Aguardando Atendimento" (que mapeamos para aberto/id1).
+  // Se o cliente manda msg em ticket existente, geralmente o status muda para "Aguardando Atendimento" (cliente falou).
+  // Vou setar para 'aberto' (Aguardando Atendimento) se o cliente fala.
 
-  if (ticket.assignedTo) {
-    await createTicketHistory({
-      ticketId: Number(ticket.id),
-      userId: Number(ticket.assignedTo),
-      action: "message_received_whatsapp_qr",
-      oldValue: null,
-      newValue: null,
-      comment: messageText.substring(0, 200),
-    });
+  if (ticket.status !== 'aberto') {
+      await db.updateTicket(Number(ticket.id), { status: "aberto" });
   }
 
   await db.updateTicketInteraction(Number(ticket.id));

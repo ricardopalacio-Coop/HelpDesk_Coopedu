@@ -589,7 +589,7 @@ async function handleIncomingMessage(payload: IncomingMessagePayload) {
     isFromWhatsapp: true,
   });
 
-  await db.updateTicket(Number(ticket.id), { status: "em_andamento" });
+  await db.updateTicket(Number(ticket.id), { status: "aberto" });
 
   if (ticket.assignedTo) {
     await createTicketHistory({
