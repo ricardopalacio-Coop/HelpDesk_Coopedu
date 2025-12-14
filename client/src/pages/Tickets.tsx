@@ -1,9 +1,13 @@
-import React, { useEffect, useMemo, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import {
   MessageSquare,
+  List,
+  Kanban,
+  Moon,
+  Sun,
   Search,
   Filter,
   MoreVertical,
@@ -12,6 +16,7 @@ import {
   Paperclip,
   Mic,
   Send,
+  LayoutDashboard,
   User,
   UserPlus,
   UserX,
@@ -24,43 +29,10 @@ import {
   FileText,
   Receipt,
   MessageCircle,
-  Trash,
-  CheckSquare,
-  Square,
-  Check,
-  Settings,
-  Plus,
-  DollarSign,
-  CheckCheck,
-  ArrowRightLeft,
-  Building,
-  Maximize2,
-  Minimize2,
-  Menu,
-  Timer,
-  Smile,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-} from "@/components/ui/command";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 
 type TicketListItem = {
   id: number;
@@ -74,7 +46,6 @@ type TicketListItem = {
   channel?: string | null;
   currentDepartmentId?: number | null;
   assignedTo?: number | null;
-  reasonId?: number | null;
 };
 
 type TicketMessage = {
@@ -91,38 +62,26 @@ function formatDate(value?: string | Date | null) {
   return new Date(value).toLocaleString("pt-BR");
 }
 
-const getStatusColor = (status?: string) => {
+const statusBadge = (status?: string) => {
   const normalized = (status || "").toLowerCase();
-  if (normalized.includes("aberto")) return "bg-blue-500 shadow-blue-500/50";
-  if (normalized.includes("aguardando")) return "bg-orange-500 shadow-orange-500/50";
-  if (normalized.includes("fechado")) return "bg-emerald-500 shadow-emerald-500/50";
-  if (normalized.includes("em_andamento")) return "bg-cyan-500 shadow-cyan-500/50";
-  return "bg-slate-500";
+  if (normalized.includes("fechado")) return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (normalized.includes("aberto")) return "bg-blue-50 text-blue-700 border-blue-200";
+  if (normalized.includes("aguardando")) return "bg-amber-50 text-amber-700 border-amber-200";
+  return "bg-slate-100 text-slate-700 border-slate-200";
 };
 
-const getStatusLabel = (status?: string) => {
-  const normalized = (status || "").toLowerCase();
-  if (normalized.includes("aberto")) return "Aberto";
-  if (normalized.includes("aguardando")) return "Espera";
-  if (normalized.includes("fechado")) return "Fechado";
-  if (normalized.includes("em_andamento")) return "Atendimento";
-  return "-";
+const priorityBadge = (priority?: string) => {
+  const p = (priority || "").toLowerCase();
+  if (p === "urgente") return "bg-red-50 text-red-700 border-red-200";
+  if (p === "alta") return "bg-orange-50 text-orange-700 border-orange-200";
+  if (p === "media") return "bg-sky-50 text-sky-700 border-sky-200";
+  return "bg-slate-100 text-slate-600 border-slate-200";
 };
-
-const getReasonColor = (reason?: string) => {
-  const r = (reason || "").toLowerCase();
-  if (r.includes("financeiro")) return "from-rose-500 to-pink-600";
-  if (r.includes("suporte")) return "from-cyan-500 to-blue-600";
-  if (r.includes("comercial")) return "from-amber-400 to-orange-500";
-  if (r.includes("dúvida") || r.includes("duvida")) return "from-purple-500 to-indigo-600";
-  return "from-emerald-400 to-green-600";
-};
-
-const DEPARTAMENTOS = ["Financeiro", "Comercial", "Suporte Técnico N2", "Jurídico", "Ouvidoria"];
 
 export default function Tickets() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<"Chat" | "Interno" | "E-mail">("Chat");
   const [messageDraft, setMessageDraft] = useState("");
   const [isHistorySearchOpen, setIsHistorySearchOpen] = useState(false);
   const [historySearchQuery, setHistorySearchQuery] = useState("");
@@ -131,79 +90,23 @@ export default function Tickets() {
   const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
   const [isNonCooperatorModalOpen, setIsNonCooperatorModalOpen] = useState(false);
   const [isCoordinatorChatOpen, setIsCoordinatorChatOpen] = useState(false);
-  const [isSelectMode, setIsSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showNewChatModal, setShowNewChatModal] = useState(false);
-  const [showTransferModal, setShowTransferModal] = useState(false);
-  const [newChatSearch, setNewChatSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("Todos");
-
-  const chatEndRef = useRef<HTMLDivElement>(null);
-  const appContainerRef = useRef<HTMLDivElement>(null);
-
-  const utils = trpc.useContext();
-  
-  const closeTicketMutation = trpc.tickets.closeTicket.useMutation({
-    onSuccess: () => {
-      utils.tickets.list.invalidate();
-    }
-  });
-  
-  const hardDeleteMany = trpc.tickets.hardDeleteMany.useMutation({
-    onSuccess: async () => {
-      await utils.tickets.list.invalidate();
-      refetch();
-      setIsSelectMode(false);
-    },
-    onError: (error) => {
-      alert(`Erro ao excluir: ${error.message}`);
-      console.error("Erro na exclusão:", error);
-    }
-  });
-
-  const { data: attendanceReasons } = trpc.attendanceReasons.list.useQuery();
-  const { data: ticketStatuses } = trpc.ticketSetup.statuses.list.useQuery();
-
-  const updateDetailsMutation = trpc.tickets.updateDetails.useMutation({
-    onSuccess: () => {
-      utils.tickets.list.invalidate();
-    }
-  });
 
   const { data: tickets, isLoading, refetch } = trpc.tickets.list.useQuery(undefined, {
     refetchOnWindowFocus: false,
-    refetchInterval: 5000,
   });
   const ticketList: TicketListItem[] = (tickets as TicketListItem[]) || [];
 
   const filteredTickets = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    let filtered = ticketList;
-    
-    if (term) {
-      filtered = filtered.filter((t) => {
-        return (
-          t.protocol?.toLowerCase().includes(term) ||
-          t.cooperadoName?.toLowerCase().includes(term) ||
-          t.description?.toLowerCase().includes(term)
-        );
-      });
-    }
-
-    if (statusFilter !== "Todos") {
-      filtered = filtered.filter((t) => {
-        const status = t.status.toLowerCase();
-        if (statusFilter === "Abertos") return status.includes("aberto");
-        if (statusFilter === "Espera") return status.includes("aguardando");
-        if (statusFilter === "Fechados") return status.includes("fechado");
-        return true;
-      });
-    }
-
-    return filtered;
-  }, [ticketList, searchTerm, statusFilter]);
+    if (!term) return ticketList;
+    return ticketList.filter((t) => {
+      return (
+        t.protocol?.toLowerCase().includes(term) ||
+        t.cooperadoName?.toLowerCase().includes(term) ||
+        t.description?.toLowerCase().includes(term)
+      );
+    });
+  }, [ticketList, searchTerm]);
 
   useEffect(() => {
     if (!selectedId && filteredTickets.length > 0) {
@@ -212,6 +115,7 @@ export default function Tickets() {
   }, [filteredTickets, selectedId]);
 
   const selectedTicket = filteredTickets.find((t) => t.id === selectedId) || filteredTickets[0];
+  const hasTickets = filteredTickets.length > 0;
 
   const { data: messages, refetch: refetchMessages } = trpc.tickets.messages.list.useQuery(
     selectedTicket ? { ticketId: selectedTicket.id } : (null as any),
@@ -231,418 +135,629 @@ export default function Tickets() {
     },
   });
 
-  const handleSend = (e?: React.FormEvent, textOverride?: string) => {
-    if (e) e.preventDefault();
-    const textToSend = textOverride || messageDraft;
-    if (!textToSend.trim() || !selectedTicket) return;
-    
+  const handleSend = () => {
+    if (!selectedTicket || !messageDraft.trim()) return;
     sendMessage.mutate({
       ticketId: selectedTicket.id,
-      message: textToSend.trim(),
+      message: messageDraft.trim(),
     });
     updateStatus.mutate({ id: selectedTicket.id, status: "em_andamento", comment: "Atendente iniciou atendimento" });
   };
 
-  const handleQuickAction = (action: string) => {
-    const msgs: Record<string, string> = {
-      'declaracao': "Enviando arquivo: Declaração de Vínculo.pdf",
-      'demonstrativo': "Enviando arquivo: Demonstrativo_2024.pdf",
-      'respostas': "Olá! Como posso ajudar você hoje?",
-      'dados': "Nossos dados bancários: Banco XYZ, Ag: 0001, CC: 12345-6"
-    };
-    if (msgs[action]) handleSend(undefined, msgs[action]);
-  };
+  const historyItems = useMemo(() => {
+    if (!messages) return [];
+    return (messages as TicketMessage[]).map((m) => ({
+      id: m.id,
+      date: formatDate(m.createdAt),
+      reason: m.message.slice(0, 60),
+      attendant: m.senderType === "user" ? "Atendente" : m.senderType,
+    }));
+  }, [messages]);
 
-  const toggleSelection = (id: number) => {
-    setSelectedIds(prev => 
-      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
-    );
-  };
-
-  const handleDeleteSelected = () => {
-    if (!window.confirm(`Tem certeza que deseja excluir ${selectedIds.length} tickets definitivamente?`)) return;
-    hardDeleteMany.mutate({ ids: selectedIds });
-  };
-
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      appContainerRef.current?.requestFullscreen().catch(err => console.log(err));
-      setIsFullscreen(true);
-    } else {
-      document.exitFullscreen();
-      setIsFullscreen(false);
-    }
-  };
-
-  useEffect(() => {
-    const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', handleFsChange);
-    return () => document.removeEventListener('fullscreenchange', handleFsChange);
-  }, []);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, selectedId]);
 
   return (
     <Layout>
-      <div 
-        ref={appContainerRef}
-        className="w-full h-screen bg-[#090e17] text-slate-200 font-sans overflow-hidden flex items-center justify-center relative transition-all duration-500"
-      >
-        {/* Dynamic Background with Triangles */}
-        <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-          {/* Blobs */}
-          <div className="absolute top-[-10%] left-[-10%] w-[50vw] h-[50vw] bg-emerald-500/10 rounded-full blur-[120px] animate-pulse-slow"></div>
-          <div className="absolute bottom-[-10%] right-[-10%] w-[50vw] h-[50vw] bg-blue-500/10 rounded-full blur-[120px] animate-pulse-slow delay-1000"></div>
-          
-          {/* Floating Triangles */}
-          <div className="absolute top-[20%] left-[10%] animate-float-slow opacity-80">
-            <svg width="120" height="120" viewBox="0 0 100 100" className="text-emerald-500 fill-current drop-shadow-[0_0_15px_rgba(16,185,129,0.5)]">
-              <polygon points="50,0 100,100 0,100" />
-            </svg>
+      <div className="flex h-screen bg-slate-50 text-slate-800 font-sans overflow-hidden">
+        {/* Sidebar ícones */}
+        <div className="w-16 bg-white border-r border-slate-200 flex flex-col items-center py-6 gap-6 shadow-sm z-10 hidden sm:flex">
+          <div className="flex flex-col gap-4 mt-2">
+            <button className="p-2 text-indigo-600 bg-indigo-50 rounded-lg shadow-sm border border-indigo-100" title="Modo de Atendimento">
+              <MessageSquare size={20} />
+            </button>
+            <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Lista de Tickets">
+              <List size={20} />
+            </button>
+            <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Kanban de Atendimento">
+              <Kanban size={20} />
+            </button>
           </div>
-          <div className="absolute bottom-[20%] left-[20%] animate-float-reverse opacity-70">
-            <svg width="180" height="180" viewBox="0 0 100 100" className="text-blue-600 fill-current rotate-45 drop-shadow-[0_0_15px_rgba(37,99,235,0.5)]">
-              <polygon points="50,0 100,100 0,100" />
-            </svg>
+          <div className="mt-auto flex flex-col gap-4">
+            <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg">
+              <Moon size={20} />
+            </button>
           </div>
-          <div className="absolute top-[15%] right-[25%] animate-float-slow opacity-60 delay-700">
-            <svg width="100" height="100" viewBox="0 0 100 100" className="text-cyan-500 fill-current -rotate-12 drop-shadow-[0_0_10px_rgba(6,182,212,0.5)]">
-              <polygon points="50,0 100,100 0,100" />
-            </svg>
-          </div>
-          <div className="absolute bottom-[30%] right-[10%] animate-float-slow opacity-80 delay-1000">
-            <svg width="140" height="140" viewBox="0 0 100 100" className="text-emerald-600 fill-current rotate-90 drop-shadow-[0_0_15px_rgba(5,150,105,0.5)]">
-              <polygon points="50,0 100,100 0,100" />
-            </svg>
-          </div>
-
-          <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 brightness-100 contrast-150"></div>
         </div>
 
-        {/* Main App Container */}
-        <div className={`relative z-10 flex w-full h-full ${!isFullscreen ? 'md:w-[95%] md:h-[92%] md:rounded-[2rem] md:border md:border-slate-700/50 md:shadow-2xl md:shadow-black/50' : ''} bg-[#0f172a]/60 backdrop-blur-2xl overflow-hidden transition-all duration-500`}>
-          
-          {/* Sidebar */}
-          <div className={`${isSidebarOpen ? 'w-full md:w-[380px]' : 'w-0 hidden'} flex-shrink-0 flex flex-col border-r border-white/5 bg-[#131b2e]/40 transition-all duration-300`}>
-            {/* Sidebar Header */}
-            <div className="p-5 flex justify-between items-center bg-gradient-to-b from-white/5 to-transparent">
-              <div className="flex items-center gap-3">
+        {/* Conteúdo principal */}
+        <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
+          {/* Lista de tickets */}
+          <div className="w-full md:w-[380px] lg:w-[420px] bg-white border-r border-slate-200 flex flex-col z-0 shadow-lg md:shadow-none">
+            <div className="h-16 border-b border-slate-200 flex items-center justify-between px-4 bg-white shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-700">Tickets</span>
+                <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full text-xs font-semibold">
+                  Total ({filteredTickets.length})
+                </span>
+              </div>
+              <div className="flex gap-2">
                 <div className="relative">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-400 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-lg">H</div>
-                  <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-[#131b2e] rounded-full"></div>
+                  <Search size={18} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Buscar..."
+                    className="pl-8 h-9 w-40"
+                  />
                 </div>
-                <div>
-                  <h1 className="font-bold text-sm text-white tracking-wide">Help Desk</h1>
-                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider bg-white/5 px-1.5 py-0.5 rounded">Coopedu</span>
-                </div>
-              </div>
-              <div className="flex gap-1">
-                <button onClick={() => setShowNewChatModal(true)} className="p-2 hover:bg-white/10 rounded-lg text-emerald-400 transition-colors">
-                  <MessageSquare size={18} />
-                </button>
-                <button className="p-2 hover:bg-white/10 rounded-lg text-slate-400 transition-colors">
-                  <Settings size={18} />
+                <button className="p-2 hover:bg-slate-100 rounded-full text-slate-500" title="Filtros">
+                  <Filter size={18} />
                 </button>
               </div>
             </div>
 
-            {/* Search Bar */}
-            <div className="px-5 pb-2">
-              <div className="relative group">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" size={16} />
-                <input 
-                  type="text" 
-                  placeholder="Pesquisar..." 
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full bg-[#0a0f1c]/60 border border-white/5 rounded-xl py-3 pl-10 pr-4 text-xs focus:outline-none focus:border-emerald-500/50 focus:bg-[#0a0f1c]/80 transition-all placeholder-slate-600 text-slate-200"
-                />
-              </div>
-            </div>
-
-            {/* Filter Pills */}
-            <div className="px-5 py-3 flex gap-2 overflow-x-auto no-scrollbar">
-              {['Todos', 'Abertos', 'Espera', 'Fechados'].map(f => (
-                <button 
-                  key={f} 
-                  onClick={() => setStatusFilter(f)}
-                  className={`px-3 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap transition-all border ${statusFilter === f ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-white/5 text-slate-400 border-transparent hover:bg-white/10'}`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-
-            {/* Ticket Cards List */}
-            <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-2 custom-scrollbar">
-              {filteredTickets.map(ticket => (
-                <div 
-                  key={ticket.id}
-                  onClick={() => { setSelectedId(ticket.id); if(window.innerWidth<768) setIsSidebarOpen(false); }}
-                  className={`group relative p-3 rounded-2xl cursor-pointer transition-all duration-300 border ${selectedId === ticket.id ? 'bg-white/10 border-emerald-500/30 shadow-lg shadow-black/20' : 'bg-transparent border-transparent hover:bg-white/5'}`}
-                >
-                  {selectedId === ticket.id && <div className="absolute left-0 top-1/2 -translate-y-1/2 h-8 w-1 bg-emerald-500 rounded-r-full shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div>}
-                  
-                  <div className="flex gap-3 items-start">
-                    <div className="relative flex-shrink-0">
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-transform ${selectedId === ticket.id ? 'scale-105 ring-2 ring-emerald-500/50 bg-gradient-to-br from-emerald-500 to-cyan-500 text-white' : 'bg-slate-700 text-slate-300'}`}>
-                        {ticket.cooperadoName?.charAt(0) || 'C'}
-                      </div>
-                      <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-[#131b2e]"></div>
-                    </div>
-                    
-                    <div className="flex-1 min-w-0">
-                      <div className="flex justify-between items-start mb-1">
-                        <div className="flex items-center gap-2 overflow-hidden">
-                          <h3 className={`font-semibold text-sm truncate ${selectedId === ticket.id ? 'text-white' : 'text-slate-300'}`}>{ticket.cooperadoName || "Cooperado"}</h3>
-                          <span className={`text-[9px] px-1 rounded border whitespace-nowrap ${selectedId === ticket.id ? 'border-emerald-500/50 text-emerald-100' : 'border-slate-600 text-slate-500'}`}>{ticket.description || "NATAL"}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-500 font-mono flex-shrink-0">{formatDate(ticket.openedAt).split(' ')[1]?.slice(0,5) || 'Agora'}</span>
-                      </div>
-                      
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider bg-gradient-to-r ${getReasonColor(attendanceReasons?.find(r => r.id === ticket.reasonId)?.name)} text-white shadow-sm`}>
-                          {attendanceReasons?.find(r => r.id === ticket.reasonId)?.name || ticket.channel || "GERAL"}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-medium">{ticket.protocol}</span>
-                      </div>
-                      
-                      <div className="flex justify-between items-center mt-2 pt-1 border-t border-white/5">
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center gap-1.5 bg-white/5 px-2 py-0.5 rounded border border-white/5">
-                            <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(ticket.status).split(' ')[0]}`}></div>
-                            <span className="text-[9px] font-medium text-slate-300">{getStatusLabel(ticket.status)}</span>
-                          </div>
-                          <div className="flex items-center gap-1 text-[9px] text-slate-400 font-mono">
-                            <Timer size={10} className="text-emerald-500/70" />
-                            <span>2h</span>
-                          </div>
-                        </div>
-                        
-                        {isSelectMode && (
-                          <div onClick={(e) => { e.stopPropagation(); toggleSelection(ticket.id); }}>
-                            {selectedIds.includes(ticket.id) ? (
-                              <CheckSquare size={16} className="text-emerald-400" />
-                            ) : (
-                              <Square size={16} className="text-slate-500" />
-                            )}
-                          </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-slate-50/50">
+              {isLoading ? (
+                <p className="text-sm text-slate-500">Carregando...</p>
+              ) : filteredTickets.length === 0 ? (
+                <p className="text-sm text-slate-500">Nenhum ticket encontrado</p>
+              ) : (
+                filteredTickets.map((ticket) => (
+                  <div
+                    key={ticket.id}
+                    onClick={() => setSelectedId(ticket.id)}
+      className={cn(
+                      "group relative p-3 rounded-xl border transition-all duration-200 cursor-pointer hover:shadow-md",
+                      selectedTicket?.id === ticket.id
+                        ? "bg-white border-indigo-500 ring-1 ring-indigo-500 shadow-sm"
+                        : "bg-white border-slate-200 hover:border-indigo-300"
+                    )}
+                  >
+                    <div className="flex justify-between items-center mb-1">
+                      <span className="text-xs font-bold text-indigo-600">#{ticket.protocol}</span>
+                      <span
+                        className={cn(
+                          "px-2 py-0.5 rounded-full text-[9px] uppercase font-bold border",
+                          statusBadge(ticket.status)
                         )}
+                      >
+                        {ticket.status.replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <div className="mb-2">
+                      <h4 className="font-semibold text-sm text-slate-800 line-clamp-1 leading-tight">
+                        {ticket.cooperadoName || "Cooperado não informado"}
+                      </h4>
+                      <div className="flex items-center text-[11px] text-slate-400 font-medium mt-0.5 overflow-hidden">
+                        <span className="truncate">{ticket.description || "Sem descrição"}</span>
                       </div>
+                    </div>
+                    <div className="mb-3">
+                      <button className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border bg-slate-100 text-slate-600 border-slate-200 hover:opacity-80 transition-opacity">
+                        {ticket.channel || "Motivo não informado"}
+                        <ChevronDown size={10} className="opacity-50" />
+                      </button>
+                    </div>
+                    <div className="flex items-end justify-between pt-2 border-t border-slate-100">
+                      <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium">
+                        <Clock size={12} />
+                        <span>{formatDate(ticket.openedAt)}</span>
+        </div>
+        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="relative flex h-2.5 w-2.5">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-indigo-600" />
+                          </span>
+                          <span
+                            className={cn(
+                              "px-2 py-0.5 rounded text-[10px] font-bold border",
+                              priorityBadge(ticket.priority)
+                            )}
+                          >
+                            SLA
+                          </span>
+                        </div>
+                        <button className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-cyan-50 text-cyan-700 border-cyan-200 hover:opacity-80">
+                          {ticket.priority || "Normal"}
+                          <ChevronDown size={10} className="opacity-50" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button className="text-slate-400 hover:text-slate-600 p-1">
+                        <MoreVertical size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Workspace */}
+          <div className="flex-1 flex flex-col bg-slate-50 h-full overflow-hidden relative">
+            {/* Top Bar */}
+            <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shrink-0 shadow-sm z-10">
+              <div className="flex items-center gap-4">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                    Ticket {selectedTicket ? `#${selectedTicket.protocol}` : "--"}
+                    <span
+                      className={cn(
+                        "px-2 py-0.5 rounded-full text-[10px] uppercase font-bold border",
+                        statusBadge(selectedTicket?.status)
+                      )}
+                    >
+                      {selectedTicket?.status.replace(/_/g, " ")}
+                    </span>
+                  </h1>
+                  <p className="text-xs text-slate-500 flex items-center gap-2">
+                    <span className="font-semibold">{selectedTicket?.cooperadoName || "Cooperado não informado"}</span>
+                    <span className="w-1 h-1 bg-slate-300 rounded-full"></span>
+                    <span>{selectedTicket?.description || "Sem contrato"}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+                  <LayoutDashboard size={16} />
+                  <span className="hidden sm:inline">Modo Dashboard</span>
+                </button>
+              </div>
+            </header>
+
+            {/* Conteúdo */}
+            <div className="flex-1 overflow-y-auto p-4 md:p-6 relative">
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 h-full">
+                {/* Chat */}
+                <div className="xl:col-span-2 flex flex-col bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden h-[600px] xl:h-auto order-1 xl:order-1">
+                  <div className="flex border-b border-slate-200">
+                    {["Chat", "Interno", "E-mail"].map((tab) => (
+                      <button
+                        key={tab}
+                        onClick={() => setActiveTab(tab as any)}
+                        className={cn(
+                          "px-6 py-3 text-sm font-medium border-b-2 transition-colors",
+                          activeTab === tab
+                            ? "border-indigo-600 text-indigo-600 bg-indigo-50/50"
+                            : "border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50"
+                        )}
+                      >
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex-1 p-6 overflow-y-auto space-y-6 bg-slate-50/30">
+                    <div className="flex justify-center">
+                      <span className="text-xs bg-slate-200 text-slate-500 px-3 py-1 rounded-full">
+                        {selectedTicket ? formatDate(selectedTicket.openedAt).split(",")[0] : ""}
+                      </span>
+                    </div>
+                    {(messages as TicketMessage[] | undefined)?.map((msg) => {
+                      const isOut = msg.senderType !== "cooperado";
+                      return (
+                        <div key={msg.id} className={cn("flex flex-col", isOut ? "items-end" : "items-start")}>
+                          <div className="flex items-end gap-2 max-w-[80%]">
+                            {!isOut && (
+                              <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 text-xs font-bold shrink-0">
+                                C
+                              </div>
+                            )}
+                            <div
+                              className={cn(
+                                "px-4 py-3 rounded-2xl shadow-sm text-sm",
+                                isOut
+                                  ? "bg-indigo-600 text-white rounded-br-none"
+                                  : "bg-white border border-slate-200 text-slate-700 rounded-bl-none"
+                              )}
+                            >
+                              <div className={cn("text-[10px] font-bold mb-1", isOut ? "text-indigo-200" : "text-slate-400")}>
+                                {isOut ? "Atendente" : "Cooperado"}
+                              </div>
+                              <p>{msg.message}</p>
+                              <div className={cn("text-[10px] mt-1 text-right", isOut ? "text-indigo-200" : "text-slate-400")}>
+                                {formatDate(msg.createdAt).split(" ")[1]?.slice(0, 5)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="p-4 bg-white border-t border-slate-200">
+                    <div className="mb-3 flex items-center justify-between text-xs text-slate-500 px-1">
+                      <label className="flex items-center gap-2 cursor-pointer hover:text-indigo-600 transition-colors">
+                        <input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" defaultChecked />
+                        Multicanal: WA preferido, e-mail opcional
+                      </label>
+                      <span className="text-slate-400">Pressione Enter para enviar</span>
+                    </div>
+
+                    <div className="flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2 focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 transition-all">
+                      <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg transition-colors" title="Anexar arquivo">
+                        <Paperclip size={20} />
+                      </button>
+                      <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg transition-colors" title="Gravar áudio">
+                        <Mic size={20} />
+                      </button>
+                      <Textarea
+                        value={messageDraft}
+                        onChange={(e) => setMessageDraft(e.target.value)}
+                        placeholder="Responder (WhatsApp/e-mail)..."
+                        className="flex-1 bg-transparent border-none resize-none focus-visible:ring-0 text-sm py-2 max-h-32 min-h-[44px]"
+                        rows={1}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            handleSend();
+                          }
+                        }}
+                      />
+                      <button
+                        onClick={handleSend}
+                        className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow-sm transition-colors flex items-center gap-2 px-4"
+                      >
+                        <span className="font-semibold text-sm">Enviar</span>
+                        <Send size={16} />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 mt-3 pt-2 border-t border-slate-100">
+                      <button className="p-2 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-100 rounded-lg transition-colors" title="Demonstrativo Pagamento">
+                        <Receipt size={18} />
+                      </button>
+                      <button className="p-2 bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-lg transition-colors" title="Declaração">
+                        <FileText size={18} />
+                      </button>
+                      <button className="p-2 bg-amber-50 hover:bg-amber-100 text-amber-600 border border-amber-100 rounded-lg transition-colors" title="Resposta Rápida">
+                        <Zap size={18} />
+                      </button>
+                      <button className="p-2 bg-violet-50 hover:bg-violet-100 text-violet-600 border border-violet-100 rounded-lg transition-colors" title="Ativar APP">
+                        <Smartphone size={18} />
+                      </button>
+                      <button
+                        onClick={() => setIsBankModalOpen(true)}
+                        className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-100 rounded-lg transition-colors"
+                        title="Dados Bancários"
+                      >
+                        <CreditCard size={18} />
+                      </button>
+                      <div className="flex-1 min-w-[20px]" />
+                      <button className="text-xs flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 rounded-lg transition-colors">
+                        <XCircle size={14} />
+                        <span className="font-semibold">Fechar Ticket</span>
+                      </button>
                     </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
 
-          {/* Chat Area */}
-          <div className={`flex-1 flex flex-col relative bg-[#0b1221]/50 ${!isSidebarOpen ? 'w-full' : ''}`}>
-            {/* Background Details */}
-            <div className="absolute inset-0 z-0">
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[80%] h-[80%] bg-emerald-500/5 rounded-full blur-[100px]"></div>
-              <div className="w-full h-full opacity-[0.03]" style={{backgroundImage: "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)", backgroundSize: "40px 40px"}}></div>
-            </div>
-
-            {selectedTicket ? (
-              <>
-                {/* Header */}
-                <div className="h-16 px-6 flex items-center justify-between border-b border-white/5 bg-white/[0.02] backdrop-blur-md z-20">
-                  <div className="flex items-center gap-4">
-                    <button className="md:hidden text-slate-400 hover:text-white" onClick={() => setIsSidebarOpen(true)}>
-                      <Menu size={20} />
-                    </button>
-                    <div className="flex items-center gap-3">
-                      <div className="relative">
-                        <div className="w-9 h-9 rounded-full flex items-center justify-center bg-gradient-to-br from-emerald-500 to-cyan-500 text-white font-bold text-sm ring-2 ring-white/10">
-                          {selectedTicket.cooperadoName?.charAt(0) || 'C'}
+                {/* Painel lateral */}
+                <div className="xl:col-span-1 flex flex-col gap-6 order-2 xl:order-2">
+                  {/* Cooperado / Contrato */}
+                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div className="px-5 py-3 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                      <h3 className="font-semibold text-sm text-slate-700 flex items-center gap-2">
+                        <User size={16} className="text-indigo-500" /> Cooperado / Contrato
+                      </h3>
+                    </div>
+                    <div className="p-5 space-y-4">
+                      <div>
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <label className="text-xs font-semibold text-slate-400 uppercase">Cooperado</label>
+                            <p className="text-sm text-slate-700 font-medium">
+                              {selectedTicket?.cooperadoName || "Cooperado não informado"}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <label className="text-xs font-semibold text-slate-400 uppercase">Coordenador</label>
+                            <div
+                              className="flex items-center justify-end gap-1.5 cursor-pointer group"
+                              onClick={() => setIsCoordinatorChatOpen(!isCoordinatorChatOpen)}
+                            >
+                              <p className="text-xs text-slate-700 group-hover:text-indigo-600 transition-colors">
+                                {selectedTicket?.assignedTo ? `User ${selectedTicket.assignedTo}` : "Não informado"}
+                              </p>
+                              <div className="bg-emerald-100 text-emerald-600 p-1 rounded-full hover:bg-emerald-200 transition-colors">
+                                <MessageCircle size={12} fill="currentColor" />
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                       <div>
-                        <h2 className="text-sm font-bold text-white leading-tight flex items-center gap-2">
-                          {selectedTicket.cooperadoName || "Cooperado"}
-                          <span className="text-[10px] font-normal text-slate-400 bg-white/5 px-1.5 py-0.5 rounded border border-white/10">{selectedTicket.description || "NATAL"}</span>
-                        </h2>
-                        <div className="flex items-center gap-2">
-                          <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(selectedTicket.status).split(' ')[0]}`}></div>
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wide">{getStatusLabel(selectedTicket.status)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="hidden md:flex bg-white/5 rounded-full p-1 border border-white/5">
-                      <button onClick={() => setShowTransferModal(true)} className="w-8 h-8 rounded-full flex items-center justify-center text-amber-500 hover:bg-amber-500/20 transition-all" title="Transferir">
-                        <ArrowRightLeft size={16} />
-                      </button>
-                      <button className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-500/20 transition-all" title="Resolver">
-                        <CheckCheck size={16} />
-                      </button>
-                    </div>
-                    <div className="w-px h-6 bg-white/10"></div>
-                    <button onClick={toggleFullscreen} className="p-2 text-slate-400 hover:text-white transition-colors" title="Tela Cheia">
-                      {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 z-10 custom-scrollbar scroll-smooth">
-                  <div className="flex justify-center">
-                    <span className="text-[10px] font-bold text-slate-600 bg-[#0f172a] px-3 py-1 rounded-full border border-white/5">HOJE</span>
-                  </div>
-                  
-                  {(messages as TicketMessage[] || []).map((msg) => (
-                    <div key={msg.id} className={`flex w-full ${msg.senderType === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-4 duration-500`}>
-                      <div className="max-w-[80%] md:max-w-[60%] relative group">
-                        <div className={`px-5 py-3 rounded-2xl shadow-lg backdrop-blur-sm border ${
-                          msg.senderType === 'user' 
-                          ? 'bg-gradient-to-br from-emerald-600 to-emerald-800 text-white rounded-tr-sm border-emerald-500/30' 
-                          : 'bg-[#1e293b]/80 text-slate-200 rounded-tl-sm border-white/5'
-                        }`}>
-                          <p className="text-sm leading-relaxed">{msg.message}</p>
-                        </div>
-                        <div className={`flex items-center gap-1 mt-1 opacity-60 text-[10px] font-medium ${msg.senderType === 'user' ? 'justify-end text-emerald-300' : 'justify-start text-slate-500'}`}>
-                          {formatDate(msg.createdAt).split(' ')[1]?.slice(0,5) || 'Agora'} {msg.senderType === 'user' && <CheckCheck size={12} />}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  <div ref={chatEndRef} />
-                </div>
-
-                {/* Footer */}
-                <div className="p-4 z-20">
-                  <div className="max-w-4xl mx-auto flex flex-col gap-3">
-                    {/* Actions Dock */}
-                    <div className="flex justify-center gap-3">
-                      {[
-                        {id: 'declaracao', icon: FileText, label: 'Declaração', color: 'text-blue-400'},
-                        {id: 'demonstrativo', icon: DollarSign, label: 'Pagamento', color: 'text-green-400'},
-                        {id: 'respostas', icon: Zap, label: 'Rápidas', color: 'text-amber-400'},
-                        {id: 'dados', icon: CreditCard, label: 'Dados Banc.', color: 'text-purple-400'},
-                      ].map((action) => (
-                        <button 
-                          key={action.id}
-                          onClick={() => handleQuickAction(action.id)}
-                          className="group relative flex items-center justify-center w-10 h-10 rounded-xl bg-[#1e293b]/80 border border-white/5 hover:bg-white/10 hover:-translate-y-1 transition-all shadow-lg hover:shadow-emerald-500/10"
-                        >
-                          <action.icon size={18} className={`${action.color} transition-transform group-hover:scale-110`} />
-                          <span className="absolute -top-8 bg-[#0f172a] text-white text-[9px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-white/10 shadow-xl">
-                            {action.label}
+                        <label className="text-xs font-semibold text-slate-400 uppercase">Contrato/Origem</label>
+                        <div className="flex items-center text-sm text-slate-700 mt-0.5">
+                          <span>{selectedTicket?.description || "Contrato não informado"}</span>
+                          <span className="mx-1">-</span>
+                          <span className="px-2 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-700">
+                            {selectedTicket?.channel || "Pendente"}
                           </span>
-                        </button>
-                      ))}
+                        </div>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        <Button
+                          onClick={() => setIsCooperatorModalOpen(true)}
+                          className="col-span-2 px-3 py-2 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+                        >
+                          Ver Cooperados
+          </Button>
+                        <Button
+                          onClick={() => setIsMergeModalOpen(true)}
+                          className={cn(
+                            "flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium border rounded-lg transition-colors",
+                            "bg-white text-blue-600 border-blue-200 hover:bg-blue-50"
+                          )}
+                        >
+                          <UserPlus size={14} /> Mesclar
+                        </Button>
+                        <Button
+                          onClick={() => setIsNonCooperatorModalOpen(true)}
+                          className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium border rounded-lg transition-colors bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                        >
+                          <UserX size={14} /> Não Coop.
+          </Button>
+                      </div>
+        </div>
+      </div>
+
+                  {/* Histórico */}
+                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex-1 flex flex-col min-h-[300px]">
+                    <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+                      <h3 className="font-semibold text-sm text-slate-700 flex items-center gap-2">
+                        <History size={16} className="text-slate-400" /> Histórico
+                      </h3>
+                      <button
+                        onClick={() => setIsHistorySearchOpen(!isHistorySearchOpen)}
+                        className={cn(
+                          "p-1.5 rounded-lg transition-colors",
+                          isHistorySearchOpen ? "bg-indigo-100 text-indigo-600" : "hover:bg-slate-200 text-slate-400"
+                        )}
+                      >
+                        <Search size={14} />
+                      </button>
                     </div>
 
-                    {/* Input Capsule */}
-                    <form onSubmit={handleSend} className="relative flex items-end gap-2 bg-[#1e293b]/90 backdrop-blur-xl p-1.5 rounded-[24px] border border-white/10 shadow-2xl ring-1 ring-white/5 focus-within:ring-emerald-500/50 transition-all duration-300">
-                      <div className="flex items-center gap-0.5 px-1 pb-1.5">
-                        <button type="button" className="p-2 rounded-full text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition-colors">
-                          <Smile size={20}/>
-                        </button>
-                        <button type="button" className="p-2 rounded-full text-slate-400 hover:text-blue-400 hover:bg-white/5 transition-colors">
-                          <Paperclip size={20}/>
-                        </button>
+                    {isHistorySearchOpen && (
+                      <div className="px-4 py-2 border-b border-slate-100 bg-white">
+                        <Input
+                          type="text"
+                          placeholder="Buscar por data, motivo..."
+                          value={historySearchQuery}
+                          onChange={(e) => setHistorySearchQuery(e.target.value)}
+                          className="w-full text-xs px-2 py-1.5 bg-slate-50 border border-slate-200 rounded"
+                        />
                       </div>
-                      <textarea 
-                        rows={1}
-                        value={messageDraft}
-                        onChange={(e) => setMessageDraft(e.target.value)}
-                        placeholder="Digite sua mensagem..."
-                        className="flex-1 bg-transparent border-none focus:ring-0 text-sm text-slate-200 placeholder-slate-500 py-3 px-2 resize-none max-h-32 custom-scrollbar"
-                        onKeyDown={(e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(e); }}}
-                      />
-                      <div className="flex items-center gap-1 pb-1.5 pr-1.5">
-                        <button type="button" className="p-2 rounded-full text-slate-400 hover:text-rose-400 hover:bg-white/5 transition-colors">
-                          <Mic size={20}/>
-                        </button>
-                        <button type="submit" className="p-3 rounded-full bg-emerald-500 text-[#090e17] hover:bg-emerald-400 shadow-lg shadow-emerald-500/20 hover:scale-105 transition-all">
-                          <Send size={18} strokeWidth={2.5} />
-                        </button>
-                      </div>
-                    </form>
-                    <div className="text-center">
-                      <span className="text-[9px] font-mono text-slate-600 uppercase tracking-widest opacity-50">Secure Connection &bull; End-to-End Encrypted</span>
+                    )}
+
+                    <div className="flex-1 overflow-y-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-slate-50 sticky top-0">
+                          <tr>
+                            <th className="px-4 py-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Ticket / Data</th>
+                            <th className="px-4 py-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Motivo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {historyItems
+                            .filter((h) => {
+                              const q = historySearchQuery.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                h.id.toString().includes(q) ||
+                                h.reason.toLowerCase().includes(q) ||
+                                h.date.toLowerCase().includes(q) ||
+                                h.attendant.toLowerCase().includes(q)
+                              );
+                            })
+                            .map((log) => (
+                              <tr key={log.id} className="hover:bg-indigo-50/50 cursor-pointer transition-colors group">
+                                <td className="px-4 py-2">
+                                  <div className="font-bold text-xs text-indigo-600">#{log.id}</div>
+                                  <div className="text-[10px] text-slate-400">{log.date}</div>
+                                </td>
+                                <td className="px-4 py-2">
+                                  <div className="text-xs font-medium text-slate-700 line-clamp-1">{log.reason}</div>
+                                  <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                                    <User size={10} /> {log.attendant}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          {historyItems.length === 0 && (
+                            <tr>
+                              <td colSpan={2} className="px-4 py-8 text-center text-xs text-slate-400 italic">
+                                Nenhum histórico encontrado.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
-              </>
-            ) : (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-10 z-10">
-                <div className="relative group">
-                  <div className="absolute inset-0 bg-emerald-500/20 rounded-full blur-2xl group-hover:blur-3xl transition-all duration-700"></div>
-                  <div className="relative w-24 h-24 bg-gradient-to-tr from-[#1e293b] to-[#0f172a] rounded-[2rem] border border-white/10 flex items-center justify-center shadow-2xl">
-                    <MessageSquare size={40} className="text-emerald-400" />
-                  </div>
-                </div>
-                <h1 className="mt-8 text-3xl font-bold text-white tracking-tight">Help Desk <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">Command Center</span></h1>
-                <p className="mt-2 text-slate-400 text-sm max-w-sm">Selecione um ticket ao lado ou inicie um novo atendimento para começar.</p>
               </div>
-            )}
+            </div>
           </div>
         </div>
 
-        {/* Modals */}
-        {(showNewChatModal || showTransferModal) && (
-          <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-            <div className="bg-[#131b2e] border border-white/10 shadow-2xl rounded-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
-              <div className="p-4 border-b border-white/5 flex justify-between items-center bg-white/5">
-                <h3 className="font-bold text-white flex items-center gap-2">
-                  {showNewChatModal ? <><UserPlus size={18} className="text-emerald-400"/> Novo Atendimento</> : <><ArrowRightLeft size={18} className="text-amber-400"/> Transferir Ticket</>}
+        {/* Modal Dados Bancários */}
+        {isBankModalOpen && (
+          <div className="absolute inset-0 z-50 bg-slate-900/20 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-200">
+              <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
+                  <CreditCard className="text-emerald-500" size={20} /> Dados Bancários
                 </h3>
-                <button onClick={() => {setShowNewChatModal(false); setShowTransferModal(false)}} className="text-slate-400 hover:text-white">
-                  <X size={18}/>
+                <button onClick={() => setIsBankModalOpen(false)} className="text-slate-400 hover:text-slate-600 transition-colors">
+                  <X size={20} />
                 </button>
               </div>
-              
-              {showNewChatModal ? (
-                <div className="p-4">
-                  <div className="relative mb-4">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16}/>
-                    <input autoFocus type="text" placeholder="Buscar cooperado..." value={newChatSearch} onChange={e=>setNewChatSearch(e.target.value)} className="w-full bg-[#0a0f1c] border border-white/10 rounded-xl py-3 pl-10 text-sm text-white focus:outline-none focus:border-emerald-500/50" />
-                  </div>
-                  <div className="text-center text-slate-500 text-sm py-8">
-                    Digite para buscar cooperados...
-                  </div>
-                </div>
-              ) : (
-                <div className="p-2 space-y-1">
-                  {DEPARTAMENTOS.map(d => (
-                    <button key={d} onClick={() => { handleSend(undefined, `Transferido para: ${d}`); setShowTransferModal(false); }} className="w-full text-left p-3 hover:bg-white/5 rounded-xl text-slate-300 hover:text-white text-sm transition-colors flex items-center gap-3">
-                      <Building size={16} className="text-slate-500"/> {d}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="p-6 space-y-4 text-sm text-slate-500">
+                <p>Simulação de campos bancários...</p>
+              </div>
+              <div className="px-6 py-4 bg-slate-50 rounded-b-xl border-t border-slate-100 flex justify-end gap-3">
+                <button onClick={() => setIsBankModalOpen(false)} className="px-4 py-2 text-sm text-slate-600">
+                  Cancelar
+                </button>
+                <button onClick={() => setIsBankModalOpen(false)} className="px-4 py-2 text-sm text-white bg-indigo-600 rounded-lg">
+                  Salvar
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        <style>{`
-          .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-          .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-          .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
-          .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
-          .no-scrollbar::-webkit-scrollbar { display: none; }
-          .animate-pulse-slow { animation: pulse 8s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
-          
-          @keyframes float {
-            0%, 100% { transform: translateY(0px) rotate(0deg); }
-            50% { transform: translateY(-20px) rotate(5deg); }
-          }
-          @keyframes float-reverse {
-            0%, 100% { transform: translateY(0px) rotate(0deg); }
-            50% { transform: translateY(20px) rotate(-5deg); }
-          }
-          .animate-float-slow { animation: float 15s ease-in-out infinite; }
-          .animate-float-reverse { animation: float-reverse 18s ease-in-out infinite; }
-          .delay-700 { animation-delay: 700ms; }
-          .delay-1000 { animation-delay: 1000ms; }
-        `}</style>
+        {/* Modal Cooperado */}
+        {isCooperatorModalOpen && (
+          <div className="absolute inset-0 z-50 bg-slate-900/20 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-200">
+              <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
+                  <User className="text-indigo-500" size={20} /> Dados do Cooperado
+                </h3>
+                <button onClick={() => setIsCooperatorModalOpen(false)}>
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <div>
+                  <label className="text-xs text-slate-500 uppercase">Nome</label>
+                  <p className="font-medium">{selectedTicket?.cooperadoName || "Cooperado não informado"}</p>
+                </div>
+                <div>
+                  <label className="text-xs text-slate-500 uppercase">Contrato</label>
+                  <p className="font-medium">{selectedTicket?.description || "Contrato não informado"}</p>
+                </div>
+                <div>
+                  <label className="text-xs text-slate-500 uppercase">Status</label>
+                  <span className="ml-2 px-2 py-0.5 rounded text-[9px] font-semibold bg-amber-100 text-amber-700">
+                    {selectedTicket?.status || "Pendente"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Mesclar */}
+        {isMergeModalOpen && (
+          <div className="absolute inset-0 z-50 bg-slate-900/20 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-200">
+              <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
+                  <UserPlus className="text-blue-500" size={20} /> Mesclar Contato
+                </h3>
+                <button onClick={() => setIsMergeModalOpen(false)}>
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="p-6 space-y-3 text-sm">
+                <label className="font-medium text-slate-700">Pesquisar Cooperado (Nome ou CPF)</label>
+                <div className="flex gap-2">
+                  <input type="text" placeholder="Digite para buscar..." className="flex-1 px-3 py-2 border rounded-lg text-sm" />
+                  <button className="p-2 bg-slate-100 rounded-lg">
+                    <Search size={18} />
+                  </button>
+                </div>
+                <div className="mt-2 p-3 bg-slate-50 rounded border border-slate-100 text-xs text-slate-500 text-center">
+                  Digite acima para localizar um cooperado e vincular ao ticket.
+                </div>
+              </div>
+              <div className="px-6 py-4 bg-slate-50 rounded-b-xl border-t border-slate-100 flex justify-end gap-3">
+                <button onClick={() => setIsMergeModalOpen(false)} className="px-4 py-2 text-sm text-white bg-blue-600 rounded-lg">
+                  Vincular
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Não Cooperado */}
+        {isNonCooperatorModalOpen && (
+          <div className="absolute inset-0 z-50 bg-slate-900/20 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-200">
+              <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
+                  <UserX className="text-slate-500" size={20} /> Cadastrar Não Cooperado
+                </h3>
+                <button onClick={() => setIsNonCooperatorModalOpen(false)}>
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <div>
+                  <label className="text-xs text-slate-500 uppercase">Nome</label>
+                  <input type="text" className="w-full px-3 py-2 border rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-500 uppercase">Número</label>
+                  <input
+                    type="text"
+                    value={selectedTicket?.channel || ""}
+                    disabled
+                    className="w-full px-3 py-2 border rounded-lg text-sm bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-500 uppercase">Descrição</label>
+                  <textarea className="w-full px-3 py-2 border rounded-lg text-sm" rows={3}></textarea>
+                </div>
+              </div>
+              <div className="px-6 py-4 bg-slate-50 rounded-b-xl border-t border-slate-100 flex justify-end gap-3">
+                <button onClick={() => setIsNonCooperatorModalOpen(false)} className="px-4 py-2 text-sm text-white bg-slate-700 rounded-lg">
+                  Salvar como Não Cooperado
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Mini chat coordenador */}
+        {isCoordinatorChatOpen && (
+          <div className="absolute bottom-4 right-4 z-50 w-80 bg-white rounded-xl shadow-2xl border border-indigo-200 animate-in slide-in-from-bottom-5 duration-200 flex flex-col overflow-hidden">
+            <div className="px-4 py-3 bg-indigo-600 text-white flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-xs">C</div>
+                <div>
+                  <h4 className="font-bold text-sm leading-tight">
+                    {selectedTicket?.assignedTo ? `User ${selectedTicket.assignedTo}` : "Coordenador"}
+                  </h4>
+                  <span className="text-[10px] opacity-80">Coordenador</span>
+                </div>
+              </div>
+              <button onClick={() => setIsCoordinatorChatOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="h-64 bg-slate-50 p-4 overflow-y-auto">
+              <div className="text-center text-xs text-slate-400 mb-4">Hoje</div>
+              <div className="flex justify-end mb-2">
+                <div className="bg-indigo-100 text-indigo-800 text-xs px-3 py-2 rounded-lg rounded-br-none max-w-[80%]">
+                  Olá, preciso de ajuda com este ticket.
+                </div>
+              </div>
+            </div>
+            <div className="p-2 bg-white border-t border-slate-100 flex gap-2">
+              <input type="text" placeholder="Digite..." className="flex-1 px-3 py-1.5 text-sm border rounded-full focus:ring-1 focus:ring-indigo-500" />
+              <button className="p-1.5 bg-indigo-600 text-white rounded-full">
+                <Send size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </Layout>
   );

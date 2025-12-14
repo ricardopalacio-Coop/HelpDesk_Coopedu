@@ -1,11 +1,36 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { Layout } from "@/components/Layout";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { trpc } from "@/lib/trpc";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Search, Send, Smile, MessageSquare, Zap, Mic, Loader2, XCircle, CheckCircle, Paperclip, Square } from "lucide-react";
+import { 
+  Search, 
+  Send, 
+  Smile, 
+  MessageSquare, 
+  Zap, 
+  Mic, 
+  Loader2, 
+  XCircle, 
+  CheckCircle, 
+  Paperclip, 
+  Square,
+  Settings,
+  Plus,
+  DollarSign,
+  FileText,
+  CreditCard,
+  CheckCheck,
+  ArrowRightLeft,
+  Building,
+  Maximize2,
+  Minimize2,
+  Menu,
+  Timer,
+  X
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -23,7 +48,7 @@ const renderTime = (iso?: string) => {
 
 const formatPhone = (digits?: string | null) => {
   if (!digits) return undefined;
-  const just = digits.replace(/\D/g, "");
+  const just = digits.replace(/\\D/g, "");
   if (just.length >= 13) {
     const cc = just.slice(0, 2);
     const ddd = just.slice(2, 4);
@@ -41,31 +66,60 @@ const formatPhone = (digits?: string | null) => {
 
 const maskCooperadoName = (name?: string | null) => {
   if (!name) return undefined;
-  const parts = name.trim().split(/\s+/);
+  const parts = name.trim().split(/\\s+/);
   if (parts.length <= 3) return name.trim();
   return `${parts[0]} ${parts[parts.length - 2]} ${parts[parts.length - 1]}`;
 };
 
 const extractPhoneFromDescription = (desc?: string | null) => {
   if (!desc) return undefined;
-  const wa = desc.match(/wa_id:(\d{10,15})/i);
+  const wa = desc.match(/wa_id:(\\d{10,15})/i);
   if (wa) return wa[1];
-  const tel = desc.match(/tel:(\d{10,15})/i);
+  const tel = desc.match(/tel:(\\d{10,15})/i);
   return tel ? tel[1] : undefined;
 };
 
 const extractDisplayPhone = (desc?: string | null) => {
   if (!desc) return undefined;
-  const dp = desc.match(/display:([+\d\-\s\(\)]{6,})/i);
-  if (dp) return dp[1].replace(/[^\d]/g, "");
+  const dp = desc.match(/display:([+\\d\\-\\s\\(\\)]{6,})/i);
+  if (dp) return dp[1].replace(/[^\\d]/g, "");
   return undefined;
 };
 
 const extractVerifiedName = (desc?: string | null) => {
   if (!desc) return undefined;
-  const vn = desc.match(/verified:([^-\|]+?)(?:-|$)/i);
+  const vn = desc.match(/verified:([^-\\|]+?)(?:-|$)/i);
   return vn ? vn[1].trim() : undefined;
 };
+
+const getStatusColor = (status?: string) => {
+  const normalized = (status || "").toLowerCase();
+  if (normalized.includes("aberto")) return "bg-blue-500 shadow-blue-500/50";
+  if (normalized.includes("aguardando")) return "bg-orange-500 shadow-orange-500/50";
+  if (normalized.includes("fechado")) return "bg-emerald-500 shadow-emerald-500/50";
+  if (normalized.includes("em_andamento")) return "bg-cyan-500 shadow-cyan-500/50";
+  return "bg-slate-500";
+};
+
+const getStatusLabel = (status?: string) => {
+  const normalized = (status || "").toLowerCase();
+  if (normalized.includes("aberto")) return "Aberto";
+  if (normalized.includes("aguardando")) return "Espera";
+  if (normalized.includes("fechado")) return "Fechado";
+  if (normalized.includes("em_andamento")) return "Atendimento";
+  return "-";
+};
+
+const getReasonColor = (reason?: string) => {
+  const r = (reason || "").toLowerCase();
+  if (r.includes("financeiro")) return "from-rose-500 to-pink-600";
+  if (r.includes("suporte")) return "from-cyan-500 to-blue-600";
+  if (r.includes("comercial")) return "from-amber-400 to-orange-500";
+  if (r.includes("dúvida") || r.includes("duvida")) return "from-purple-500 to-indigo-600";
+  return "from-emerald-400 to-green-600";
+};
+
+const DEPARTAMENTOS = ["Financeiro", "Comercial", "Suporte Técnico N2", "Jurídico", "Ouvidoria"];
 
 type Conversation = {
   id: number;
@@ -99,36 +153,12 @@ export default function WhatsAppChat() {
   const [showDebug, setShowDebug] = useState(false);
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
   const [audioChunks, setAudioChunks] = useState<Blob[]>([]);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
 
-  const renderTime = (iso?: string) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return "";
-    return new Intl.DateTimeFormat("pt-BR", {
-      timeZone: "America/Sao_Paulo",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(d);
-  };
-
-  const formatPhone = (digits?: string | null) => {
-    if (!digits) return undefined;
-    const just = digits.replace(/\D/g, "");
-    if (just.length >= 13) {
-      const cc = just.slice(0, 2);
-      const ddd = just.slice(2, 4);
-      const rest = just.slice(4);
-      return `+${cc} (${ddd}) ${rest.slice(0, 5)}-${rest.slice(5)}`;
-    }
-    if (just.length === 11) {
-      return `+55 (${just.slice(0, 2)}) ${just.slice(2, 7)}-${just.slice(7)}`;
-    }
-    if (just.length === 10) {
-      return `+55 (${just.slice(0, 2)}) ${just.slice(2, 6)}-${just.slice(6)}`;
-    }
-    return `+${just}`;
-  };
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const appContainerRef = useRef<HTMLDivElement>(null);
 
   // Tickets como conversas
   const ticketsQuery = trpc.tickets.list.useQuery(
@@ -267,11 +297,11 @@ export default function WhatsAppChat() {
         const phoneFormatted = phone ? formatPhone(phone) : undefined;
         const displayPhoneFormatted = displayPhoneDesc ? formatPhone(displayPhoneDesc) : undefined;
         const display = verifiedNameDesc || name || phoneFormatted || (t.protocol ? `Ticket ${t.protocol}` : `Ticket #${t.id}`);
-        const ticketLine = t.protocol ? `NrºTicket: ${t.protocol}` : "";
+        const ticketLine = t.protocol ? `Nrº${t.protocol}` : "";
         const phoneLine = phoneFormatted ?? "";
-        const statusLine = t.status ? `Status: ${t.status}` : "";
-        const verifiedLine = verifiedNameDesc ? `Verificado: ${verifiedNameDesc}` : "";
-        const displayPhoneLine = displayPhoneFormatted ? `Número verificado: ${displayPhoneFormatted}` : "";
+        const statusLine = t.status ? `${t.status}` : "";
+        const verifiedLine = verifiedNameDesc ? `${verifiedNameDesc}` : "";
+        const displayPhoneLine = displayPhoneFormatted ? `${displayPhoneFormatted}` : "";
 
         return {
           id: t.id,
@@ -295,7 +325,6 @@ export default function WhatsAppChat() {
         };
       }) ?? [];
 
-    // filtro por status
     const applyStatus = (c: Conversation) => {
       if (filterStatus === "todos") return true;
       if (filterStatus === "abertos") return c.status !== "fechado" && c.status !== "fechado_sem_interacao";
@@ -306,7 +335,7 @@ export default function WhatsAppChat() {
 
     let filtered = items.filter(applyStatus);
 
-    if (!searchQuery.trim()) return items;
+    if (!searchQuery.trim()) return filtered;
     const q = searchQuery.toLowerCase();
     filtered = filtered.filter((c) => {
       return (
@@ -337,15 +366,38 @@ export default function WhatsAppChat() {
     sendMessageMutation.mutate({ ticketId: selectedConversation.id, message: message.trim() });
   };
 
-  const handleCloseChat = () => {
-    if (!selectedConversation) return;
-    closeChatMutation.mutate({ ticketId: selectedConversation.id });
+  const handleQuickAction = (action: string) => {
+    const msgs: Record<string, string> = {
+      'declaracao': "Enviando arquivo: Declaração de Vínculo.pdf",
+      'demonstrativo': "Enviando arquivo: Demonstrativo_2024.pdf",
+      'respostas': "Olá! Como posso ajudar você hoje?",
+      'dados': "Nossos dados bancários: Banco XYZ, Ag: 0001, CC: 12345-6"
+    };
+    if (msgs[action]) {
+      setMessage(msgs[action]);
+      setTimeout(() => handleSendMessage(), 100);
+    }
   };
 
-  const handleCloseTicket = () => {
-    if (!selectedConversation) return;
-    closeTicketMutation.mutate({ ticketId: selectedConversation.id });
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      appContainerRef.current?.requestFullscreen().catch(err => console.log(err));
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen();
+      setIsFullscreen(false);
+    }
   };
+
+  useEffect(() => {
+    const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messagesQuery.data, selectedConversation]);
 
   const msgs = useMemo(
     () =>
@@ -357,347 +409,362 @@ export default function WhatsAppChat() {
 
   return (
     <Layout>
-      <div className="flex flex-col md:flex-row h-[calc(100vh-2rem)] bg-background">
-        {/* Lista de Conversas */}
-        <div className="w-full md:w-[360px] border-r md:border-b-0 border-b flex flex-col bg-white max-h-[40vh] md:max-h-none">
-          <div className="p-4 border-b bg-[#3f3d9b]">
-            <h2 className="text-lg font-semibold text-white mb-2">Conversas</h2>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Buscar por ticket/protocolo..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10 bg-white/90 text-sm"
-                aria-label="Buscar por ticket, protocolo, nome ou telefone"
-              />
+      <div 
+        ref={appContainerRef}
+        className="w-full h-screen bg-[#090e17] text-slate-200 font-sans overflow-hidden flex items-center justify-center relative transition-all duration-500"
+      >
+        {/* Dynamic Background with Triangles */}
+        <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
+          {/* Blobs */}
+          <div className="absolute top-[-10%] left-[-10%] w-[50vw] h-[50vw] bg-emerald-500/10 rounded-full blur-[120px] animate-pulse-slow"></div>
+          <div className="absolute bottom-[-10%] right-[-10%] w-[50vw] h-[50vw] bg-blue-500/10 rounded-full blur-[120px] animate-pulse-slow delay-1000"></div>
+          
+          {/* Floating Triangles */}
+          <div className="absolute top-[20%] left-[10%] animate-float-slow opacity-80">
+            <svg width="120" height="120" viewBox="0 0 100 100" className="text-emerald-500 fill-current drop-shadow-[0_0_15px_rgba(16,185,129,0.5)]">
+              <polygon points="50,0 100,100 0,100" />
+            </svg>
+          </div>
+          <div className="absolute bottom-[20%] left-[20%] animate-float-reverse opacity-70">
+            <svg width="180" height="180" viewBox="0 0 100 100" className="text-blue-600 fill-current rotate-45 drop-shadow-[0_0_15px_rgba(37,99,235,0.5)]">
+              <polygon points="50,0 100,100 0,100" />
+            </svg>
+          </div>
+          <div className="absolute top-[15%] right-[25%] animate-float-slow opacity-60 delay-700">
+            <svg width="100" height="100" viewBox="0 0 100 100" className="text-cyan-500 fill-current -rotate-12 drop-shadow-[0_0_10px_rgba(6,182,212,0.5)]">
+              <polygon points="50,0 100,100 0,100" />
+            </svg>
+          </div>
+          <div className="absolute bottom-[30%] right-[10%] animate-float-slow opacity-80 delay-1000">
+            <svg width="140" height="140" viewBox="0 0 100 100" className="text-emerald-600 fill-current rotate-90 drop-shadow-[0_0_15px_rgba(5,150,105,0.5)]">
+              <polygon points="50,0 100,100 0,100" />
+            </svg>
+          </div>
+
+          <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 brightness-100 contrast-150"></div>
+        </div>
+
+        {/* Main App Container */}
+        <div className={`relative z-10 flex w-full h-full ${!isFullscreen ? 'md:w-[95%] md:h-[92%] md:rounded-[2rem] md:border md:border-slate-700/50 md:shadow-2xl md:shadow-black/50' : ''} bg-[#0f172a]/60 backdrop-blur-2xl overflow-hidden transition-all duration-500`}>
+          
+          {/* Sidebar */}
+          <div className={`${isSidebarOpen ? 'w-full md:w-[380px]' : 'w-0 hidden'} flex-shrink-0 flex flex-col border-r border-white/5 bg-[#131b2e]/40 transition-all duration-300`}>
+            {/* Sidebar Header */}
+            <div className="p-5 flex justify-between items-center bg-gradient-to-b from-white/5 to-transparent">
+              <div className="flex items-center gap-3">
+                <div className="relative">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-400 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-lg">W</div>
+                  <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-[#131b2e] rounded-full"></div>
+                </div>
+                <div>
+                  <h1 className="font-bold text-sm text-white tracking-wide">WhatsApp</h1>
+                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider bg-white/5 px-1.5 py-0.5 rounded">Coopedu</span>
+                </div>
+              </div>
+              <div className="flex gap-1">
+                <button className="p-2 hover:bg-white/10 rounded-lg text-emerald-400 transition-colors">
+                  <Plus size={18} />
+                </button>
+                <button className="p-2 hover:bg-white/10 rounded-lg text-slate-400 transition-colors">
+                  <Settings size={18} />
+                </button>
+              </div>
             </div>
-            <div className="mt-3 flex items-center gap-2 text-xs text-white/80">
-              <input
-                id="show-all"
-                type="checkbox"
-                className="h-4 w-4"
-                checked={showAll}
-                onChange={(e) => setShowAll(e.target.checked)}
-                aria-label="Mostrar tickets fechados"
-              />
-              <label htmlFor="show-all">Mostrar tickets fechados</label>
+
+            {/* Search Bar */}
+            <div className="px-5 pb-2">
+              <div className="relative group">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" size={16} />
+                <input 
+                  type="text" 
+                  placeholder="Pesquisar..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-[#0a0f1c]/60 border border-white/5 rounded-xl py-3 pl-10 pr-4 text-xs focus:outline-none focus:border-emerald-500/50 focus:bg-[#0a0f1c]/80 transition-all placeholder-slate-600 text-slate-200"
+                />
+              </div>
             </div>
-            <div className="mt-3 flex gap-2 flex-wrap text-xs text-white/90">
+
+            {/* Filter Pills */}
+            <div className="px-5 py-3 flex gap-2 overflow-x-auto no-scrollbar">
               {[
                 { key: "abertos", label: "Abertos" },
-                { key: "aguardando", label: "Aguardando" },
+                { key: "aguardando", label: "Espera" },
                 { key: "fechados", label: "Fechados" },
                 { key: "todos", label: "Todos" },
-              ].map((f) => (
-                <button
-                  key={f.key}
+              ].map(f => (
+                <button 
+                  key={f.key} 
                   onClick={() => setFilterStatus(f.key as any)}
-                  className={cn(
-                    "px-3 py-1 rounded-full border text-[11px] transition focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-white/70",
-                    filterStatus === f.key
-                      ? "bg-white text-[#005487] border-white"
-                      : "bg-white/10 text-white border-white/30 hover:bg-white/20"
-                  )}
-                  aria-pressed={filterStatus === f.key}
-                  aria-label={`Filtrar conversas ${f.label}`}
+                  className={`px-3 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap transition-all border ${filterStatus === f.key ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-white/5 text-slate-400 border-transparent hover:bg-white/10'}`}
                 >
                   {f.label}
                 </button>
               ))}
             </div>
+
+            {/* Conversation Cards List */}
+            <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-2 custom-scrollbar">
+              {filteredConversations.map(conversation => (
+                <div 
+                  key={conversation.id}
+                  onClick={() => { setSelectedConversation(conversation); if(window.innerWidth<768) setIsSidebarOpen(false); }}
+                  className={`group relative p-3 rounded-2xl cursor-pointer transition-all duration-300 border ${selectedConversation?.id === conversation.id ? 'bg-white/10 border-emerald-500/30 shadow-lg shadow-black/20' : 'bg-transparent border-transparent hover:bg-white/5'}`}
+                >
+                  {selectedConversation?.id === conversation.id && <div className="absolute left-0 top-1/2 -translate-y-1/2 h-8 w-1 bg-emerald-500 rounded-r-full shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div>}
+                  
+                  <div className="flex gap-3 items-start">
+                    <div className="relative flex-shrink-0">
+                      <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-transform ${selectedConversation?.id === conversation.id ? 'scale-105 ring-2 ring-emerald-500/50 bg-gradient-to-br from-emerald-500 to-cyan-500 text-white' : 'bg-slate-700 text-slate-300'}`}>
+                        {conversation.title.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-[#131b2e]"></div>
+                    </div>
+                    
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-start mb-1">
+                        <div className="flex items-center gap-2 overflow-hidden">
+                          <h3 className={`font-semibold text-sm truncate ${selectedConversation?.id === conversation.id ? 'text-white' : 'text-slate-300'}`}>{conversation.title}</h3>
+                          <span className={`text-[9px] px-1 rounded border whitespace-nowrap ${selectedConversation?.id === conversation.id ? 'border-emerald-500/50 text-emerald-100' : 'border-slate-600 text-slate-500'}`}>{conversation.ticketLine || "WA"}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-mono flex-shrink-0">{renderTime(conversation.updatedAt)}</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider bg-gradient-to-r ${getReasonColor("WhatsApp")} text-white shadow-sm`}>
+                          WhatsApp
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-medium">{conversation.phoneLine}</span>
+                      </div>
+                      
+                      <div className="flex justify-between items-center mt-2 pt-1 border-t border-white/5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-1.5 bg-white/5 px-2 py-0.5 rounded border border-white/5">
+                            <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(conversation.status).split(' ')[0]}`}></div>
+                            <span className="text-[9px] font-medium text-slate-300">{getStatusLabel(conversation.status)}</span>
+                          </div>
+                          <div className="flex items-center gap-1 text-[9px] text-slate-400 font-mono">
+                            <Timer size={10} className="text-emerald-500/70" />
+                            <span>2h</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <ScrollArea className="flex-1">
-            {ticketsQuery.isLoading && (
-              <div className="p-4 text-sm text-muted-foreground">Carregando tickets...</div>
-            )}
-            {ticketsQuery.error && (
-              <div className="p-4 text-sm text-destructive">Erro ao carregar tickets</div>
-            )}
-            {filteredConversations.map((conversation) => (
-              <div
-                key={conversation.id}
-                onClick={() => setSelectedConversation(conversation)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedConversation(conversation);
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                className={cn(
-                  "flex items-center gap-3 p-4 cursor-pointer hover:bg-accent transition-colors border-b",
-                  selectedConversation?.id === conversation.id && "bg-accent"
-                )}
-              >
-                <Avatar className="h-10 w-10 flex-shrink-0">
-                  <AvatarFallback className="bg-[#00b7ff] text-white font-semibold">
-                    {conversation.title.charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between mb-1 gap-2">
-                    <h3 className="font-semibold text-sm truncate">{conversation.title}</h3>
-                    <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
-                      {renderTime(conversation.updatedAt)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">{conversation.ticketLine}</p>
-                  <p className="text-xs text-muted-foreground truncate">{conversation.phoneLine}</p>
-                  {conversation.displayPhoneLine && (
-                    <p className="text-[11px] text-muted-foreground truncate">{conversation.displayPhoneLine}</p>
-                  )}
-                  {conversation.verifiedLine && (
-                    <p className="text-[11px] text-muted-foreground truncate">{conversation.verifiedLine}</p>
-                  )}
-                  <p className="text-[11px] text-muted-foreground truncate">{conversation.statusLine}</p>
-                  {!conversation.cooperadoId && (
-                    <div className="mt-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-6 px-2 text-xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toast.info("Cadastrar/Mesclar cooperado em desenvolvimento.");
-                        }}
-                      >
-                        Cadastrar/Mesclar
-                      </Button>
+          {/* Chat Area */}
+          <div className={`flex-1 flex flex-col relative bg-[#0b1221]/50 ${!isSidebarOpen ? 'w-full' : ''}`}>
+            {/* Background Details */}
+            <div className="absolute inset-0 z-0">
+              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[80%] h-[80%] bg-emerald-500/5 rounded-full blur-[100px]"></div>
+              <div className="w-full h-full opacity-[0.03]" style={{backgroundImage: "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)", backgroundSize: "40px 40px"}}></div>
+            </div>
+
+            {selectedConversation ? (
+              <>
+                {/* Header */}
+                <div className="h-16 px-6 flex items-center justify-between border-b border-white/5 bg-white/[0.02] backdrop-blur-md z-20">
+                  <div className="flex items-center gap-4">
+                    <button className="md:hidden text-slate-400 hover:text-white" onClick={() => setIsSidebarOpen(true)}>
+                      <Menu size={20} />
+                    </button>
+                    <div className="flex items-center gap-3">
+                      <div className="relative">
+                        <div className="w-9 h-9 rounded-full flex items-center justify-center bg-gradient-to-br from-emerald-500 to-cyan-500 text-white font-bold text-sm ring-2 ring-white/10">
+                          {selectedConversation.title.charAt(0).toUpperCase()}
+                        </div>
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-bold text-white leading-tight flex items-center gap-2">
+                          {selectedConversation.title}
+                          <span className="text-[10px] font-normal text-slate-400 bg-white/5 px-1.5 py-0.5 rounded border border-white/10">{selectedConversation.ticketLine || "WA"}</span>
+                        </h2>
+                        <div className="flex items-center gap-2">
+                          <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(selectedConversation.status).split(' ')[0]}`}></div>
+                          <span className="text-[10px] text-slate-400 uppercase tracking-wide">{getStatusLabel(selectedConversation.status)}</span>
+                        </div>
+                      </div>
                     </div>
-                  )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="hidden md:flex bg-white/5 rounded-full p-1 border border-white/5">
+                      <button onClick={() => setShowTransferModal(true)} className="w-8 h-8 rounded-full flex items-center justify-center text-amber-500 hover:bg-amber-500/20 transition-all" title="Transferir">
+                        <ArrowRightLeft size={16} />
+                      </button>
+                      <button onClick={() => closeTicketMutation.mutate({ ticketId: selectedConversation.id })} className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-500/20 transition-all" title="Fechar">
+                        <CheckCheck size={16} />
+                      </button>
+                    </div>
+                    <div className="w-px h-6 bg-white/10"></div>
+                    <button onClick={toggleFullscreen} className="p-2 text-slate-400 hover:text-white transition-colors" title="Tela Cheia">
+                      {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                    </button>
+                  </div>
                 </div>
+
+                {/* Messages */}
+                <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 z-10 custom-scrollbar scroll-smooth">
+                  <div className="flex justify-center">
+                    <span className="text-[10px] font-bold text-slate-600 bg-[#0f172a] px-3 py-1 rounded-full border border-white/5">HOJE</span>
+                  </div>
+                  
+                  {msgs.map((msg: any) => (
+                    <div key={msg.id} className={`flex w-full ${msg.senderType === 'atendente' || msg.senderType === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-4 duration-500`}>
+                      <div className="max-w-[80%] md:max-w-[60%] relative group">
+                        <div className={`px-5 py-3 rounded-2xl shadow-lg backdrop-blur-sm border ${
+                          msg.senderType === 'atendente' || msg.senderType === 'user'
+                          ? 'bg-gradient-to-br from-emerald-600 to-emerald-800 text-white rounded-tr-sm border-emerald-500/30' 
+                          : 'bg-[#1e293b]/80 text-slate-200 rounded-tl-sm border-white/5'
+                        }`}>
+                          <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{msg.message}</p>
+                        </div>
+                        <div className={`flex items-center gap-1 mt-1 opacity-60 text-[10px] font-medium ${msg.senderType === 'atendente' || msg.senderType === 'user' ? 'justify-end text-emerald-300' : 'justify-start text-slate-500'}`}>
+                          {renderTime(msg.createdAt as string)} {(msg.senderType === 'atendente' || msg.senderType === 'user') && <CheckCheck size={12} />}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  <div ref={chatEndRef} />
+                </div>
+
+                {/* Footer */}
+                <div className="p-4 z-20">
+                  <div className="max-w-4xl mx-auto flex flex-col gap-3">
+                    {/* Actions Dock */}
+                    <div className="flex justify-center gap-3">
+                      {[
+                        {id: 'declaracao', icon: FileText, label: 'Declaração', color: 'text-blue-400'},
+                        {id: 'demonstrativo', icon: DollarSign, label: 'Pagamento', color: 'text-green-400'},
+                        {id: 'respostas', icon: Zap, label: 'Rápidas', color: 'text-amber-400'},
+                        {id: 'dados', icon: CreditCard, label: 'Dados Banc.', color: 'text-purple-400'},
+                      ].map((action) => (
+                        <button 
+                          key={action.id}
+                          onClick={() => handleQuickAction(action.id)}
+                          className="group relative flex items-center justify-center w-10 h-10 rounded-xl bg-[#1e293b]/80 border border-white/5 hover:bg-white/10 hover:-translate-y-1 transition-all shadow-lg hover:shadow-emerald-500/10"
+                        >
+                          <action.icon size={18} className={`${action.color} transition-transform group-hover:scale-110`} />
+                          <span className="absolute -top-8 bg-[#0f172a] text-white text-[9px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-white/10 shadow-xl">
+                            {action.label}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Input Capsule */}
+                    <form onSubmit={(e) => { e.preventDefault(); handleSendMessage(); }} className="relative flex items-end gap-2 bg-[#1e293b]/90 backdrop-blur-xl p-1.5 rounded-[24px] border border-white/10 shadow-2xl ring-1 ring-white/5 focus-within:ring-emerald-500/50 transition-all duration-300">
+                      <div className="flex items-center gap-0.5 px-1 pb-1.5">
+                        <button type="button" className="p-2 rounded-full text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition-colors">
+                          <Smile size={20}/>
+                        </button>
+                        <div>
+                          <input
+                            id="file-upload-wa"
+                            type="file"
+                            accept="image/*,application/pdf,audio/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                handleUploadFile(file);
+                                e.target.value = "";
+                              }
+                            }}
+                          />
+                          <button type="button" onClick={() => document.getElementById("file-upload-wa")?.click()} className="p-2 rounded-full text-slate-400 hover:text-blue-400 hover:bg-white/5 transition-colors">
+                            <Paperclip size={20}/>
+                          </button>
+                        </div>
+                      </div>
+                      <textarea 
+                        rows={1}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        placeholder="Digite sua mensagem..."
+                        className="flex-1 bg-transparent border-none focus:ring-0 text-sm text-slate-200 placeholder-slate-500 py-3 px-2 resize-none max-h-32 custom-scrollbar"
+                        onKeyDown={(e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); }}}
+                      />
+                      <div className="flex items-center gap-1 pb-1.5 pr-1.5">
+                        <button type="button" onClick={handleToggleRecording} className={cn("p-2 rounded-full transition-colors", isRecording ? "text-red-500 hover:bg-red-500/20" : "text-slate-400 hover:text-rose-400 hover:bg-white/5")}>
+                          {isRecording ? <Square size={20}/> : <Mic size={20}/>}
+                        </button>
+                        <button type="submit" className="p-3 rounded-full bg-emerald-500 text-[#090e17] hover:bg-emerald-400 shadow-lg shadow-emerald-500/20 hover:scale-105 transition-all">
+                          <Send size={18} strokeWidth={2.5} />
+                        </button>
+                      </div>
+                    </form>
+                    <div className="text-center">
+                      <span className="text-[9px] font-mono text-slate-600 uppercase tracking-widest opacity-50">Secure Connection &bull; End-to-End Encrypted</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-10 z-10">
+                <div className="relative group">
+                  <div className="absolute inset-0 bg-emerald-500/20 rounded-full blur-2xl group-hover:blur-3xl transition-all duration-700"></div>
+                  <div className="relative w-24 h-24 bg-gradient-to-tr from-[#1e293b] to-[#0f172a] rounded-[2rem] border border-white/10 flex items-center justify-center shadow-2xl">
+                    <MessageSquare size={40} className="text-emerald-400" />
+                  </div>
+                </div>
+                <h1 className="mt-8 text-3xl font-bold text-white tracking-tight">WhatsApp <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">Command Center</span></h1>
+                <p className="mt-2 text-slate-400 text-sm max-w-sm">Selecione uma conversa ao lado para começar o atendimento.</p>
               </div>
-            ))}
-            {!ticketsQuery.isLoading && filteredConversations.length === 0 && (
-              <div className="p-4 text-sm text-muted-foreground">Nenhum ticket encontrado.</div>
             )}
-          </ScrollArea>
+          </div>
         </div>
 
-        {/* Área de Chat */}
-        {selectedConversation ? (
-          <div className="flex-1 flex flex-col">
-            <div className="p-4 border-b bg-[#3f3d9b] flex items-center justify-between shadow-sm">
-              <div className="flex items-center gap-3">
-                <Avatar className="h-10 w-10">
-                  <AvatarFallback className="bg-[#00b7ff] text-white font-semibold">
-                    {selectedConversation.title.charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-white">{selectedConversation.title}</h3>
-                    <span className="px-2 py-0.5 rounded-full bg-white/20 text-[11px] text-white/90">
-                      {selectedConversation.status || "sem status"}
-                    </span>
-                  </div>
-                  <p className="text-xs text-white/85">{selectedConversation.ticketLine}</p>
-                  <p className="text-xs text-white/85 flex items-center gap-2">
-                    <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" aria-label="online status"></span>
-                    {selectedConversation.phoneLine}
-                  </p>
-                  {selectedConversation.displayPhoneLine && (
-                    <p className="text-[11px] text-white/80">{selectedConversation.displayPhoneLine}</p>
-                  )}
-                  {selectedConversation.verifiedLine && (
-                    <p className="text-[11px] text-white/80">{selectedConversation.verifiedLine}</p>
-                  )}
-                  <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-white/70">
-                    <button
-                      type="button"
-                      onClick={() => setShowDebug((prev) => !prev)}
-                      className="underline underline-offset-2 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/60 px-1 rounded"
-                      aria-pressed={showDebug}
-                      aria-label="Alternar informações de debug"
-                    >
-                      {showDebug ? "Esconder debug" : "Mostrar debug"}
-                    </button>
-                    <span className="text-white/60">{renderTime(selectedConversation.updatedAt)}</span>
-                  </div>
-                  {showDebug && (
-                    <p className="text-[10px] text-white/70 mt-1">
-                      Debug: fromDesc={selectedConversation.phoneFromDesc ?? "n/d"} | fromRaw={selectedConversation.phoneRaw ?? "n/d"} | display={selectedConversation.displayPhone ?? "n/d"} | verified={selectedConversation.verifiedName ?? "n/d"} | proto={selectedConversation.protocol ?? "n/d"}
-                    </p>
-                  )}
-                </div>
+        {/* Transfer Modal */}
+        {showTransferModal && (
+          <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+            <div className="bg-[#131b2e] border border-white/10 shadow-2xl rounded-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+              <div className="p-4 border-b border-white/5 flex justify-between items-center bg-white/5">
+                <h3 className="font-bold text-white flex items-center gap-2">
+                  <ArrowRightLeft size={18} className="text-amber-400"/> Transferir Conversa
+                </h3>
+                <button onClick={() => setShowTransferModal(false)} className="text-slate-400 hover:text-white">
+                  <X size={18}/>
+                </button>
               </div>
-            </div>
-
-            <ScrollArea className="flex-1 p-4 bg-[#f4f5fb]">
-              {messagesQuery.isLoading && (
-                <div className="text-sm text-muted-foreground">Carregando mensagens...</div>
-              )}
-              {messagesQuery.error && (
-                <div className="text-sm text-destructive">Erro ao carregar mensagens</div>
-              )}
-              <div className="space-y-3">
-                {msgs.map((msg: any) => (
-                  <div
-                    key={msg.id}
-                    className={cn(
-                      "flex",
-                      msg.senderType === "atendente" ? "justify-end" : "justify-start"
-                    )}
-                  >
-                    <div
-                      className={cn(
-                        "max-w-[80%] rounded-full p-3 shadow-sm",
-                        msg.senderType === "atendente"
-                          ? "bg-[#3f3d9b] text-white"
-                          : "bg-[#dfe3fb] text-gray-900"
-                      )}
-                    >
-                      <p className="text-sm whitespace-pre-wrap break-words">{msg.message}</p>
-                      <span className="text-xs text-gray-500 mt-1 block text-right">
-                        {renderTime(msg.createdAt as string)}
-                      </span>
-                    </div>
-                  </div>
+              
+              <div className="p-2 space-y-1">
+                {DEPARTAMENTOS.map(d => (
+                  <button key={d} onClick={() => { toast.success(`Transferido para: ${d}`); setShowTransferModal(false); }} className="w-full text-left p-3 hover:bg-white/5 rounded-xl text-slate-300 hover:text-white text-sm transition-colors flex items-center gap-3">
+                    <Building size={16} className="text-slate-500"/> {d}
+                  </button>
                 ))}
               </div>
-            </ScrollArea>
-
-            <div className="border-t bg-card">
-              <div className="flex justify-end gap-2 px-4 py-2">
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="bg-red-100 text-red-800 hover:bg-red-200"
-                  onClick={handleCloseTicket}
-                  disabled={!selectedConversation || closeTicketMutation.isPending}
-                >
-                  {closeTicketMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle className="h-4 w-4 mr-1" />
-                  )}
-                  Fechar ticket
-                </Button>
-              </div>
-
-              {showQuickMessages && quickMessagesQuery.data && quickMessagesQuery.data.length > 0 && (
-                <div className="p-4 border-b max-h-48 overflow-y-auto">
-                  <div className="space-y-2">
-                    {quickMessagesQuery.data.map((qm: any) => (
-                      <button
-                        key={qm.id}
-                        onClick={() => {
-                          setMessage(qm.content);
-                          setShowQuickMessages(false);
-                        }}
-                        className="w-full text-left p-2 rounded hover:bg-accent transition-colors"
-                      >
-                        <p className="font-medium text-sm">{qm.title}</p>
-                        <p className="text-xs text-muted-foreground truncate">{qm.content}</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="p-4 flex items-center gap-2 bg-[#f4f5fb]">
-                <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
-                  <Smile className="h-5 w-5" />
-                </Button>
-                <div>
-                  <input
-                    id="file-upload"
-                    type="file"
-                    accept="image/*,application/pdf,audio/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        handleUploadFile(file);
-                        e.target.value = "";
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-muted-foreground hover:text-foreground"
-                    onClick={() => document.getElementById("file-upload")?.click()}
-                    disabled={sendMediaMutation.isPending}
-                  >
-                    <Paperclip className="h-5 w-5" />
-                  </Button>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowQuickMessages(!showQuickMessages)}
-                >
-                  <Zap className="h-5 w-5" />
-                </Button>
-                <Button
-                  variant={isRecording ? "destructive" : "ghost"}
-                  size="icon"
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground",
-                    isRecording && "bg-red-100 text-red-700 hover:text-red-800"
-                  )}
-                  onClick={handleToggleRecording}
-                  disabled={sendMediaMutation.isPending}
-                >
-                  {isRecording ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                </Button>
-                <Input
-                  placeholder="Digite uma mensagem..."
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSendMessage();
-                    }
-                  }}
-                  className="flex-1 rounded-full bg-white"
-                  aria-label="Campo de mensagem"
-                  disabled={
-                    sendMessageMutation.isPending ||
-                    !selectedConversation ||
-                    ["fechado", "fechado_sem_interacao", "aguardando_cooperado"].includes(
-                      selectedConversation.status || ""
-                    )
-                  }
-                />
-                <Button
-                  onClick={handleSendMessage}
-                  className="bg-[#3f3d9b] hover:bg-[#332f86] text-white rounded-full"
-                  size="icon"
-                  disabled={
-                    sendMessageMutation.isPending ||
-                    !selectedConversation ||
-                    ["fechado", "fechado_sem_interacao", "aguardando_cooperado"].includes(
-                      selectedConversation.status || ""
-                    )
-                  }
-                  aria-label="Enviar mensagem"
-                >
-                  {sendMessageMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-5 w-5" />
-                  )}
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1 flex items-center justify-center bg-[#e5ddd5]">
-            <div className="text-center text-muted-foreground">
-              <MessageSquare className="h-16 w-16 mx-auto mb-4 opacity-50" />
-              <p className="text-lg">Selecione um ticket para conversar</p>
             </div>
           </div>
         )}
+
+        <style>{`
+          .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+          .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+          .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+          .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+          .no-scrollbar::-webkit-scrollbar { display: none; }
+          .animate-pulse-slow { animation: pulse 8s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+          
+          @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-20px) rotate(5deg); }
+          }
+          @keyframes float-reverse {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(20px) rotate(-5deg); }
+          }
+          .animate-float-slow { animation: float 15s ease-in-out infinite; }
+          .animate-float-reverse { animation: float-reverse 18s ease-in-out infinite; }
+          .delay-700 { animation-delay: 700ms; }
+          .delay-1000 { animation-delay: 1000ms; }
+        `}</style>
       </div>
     </Layout>
   );
 }
-
