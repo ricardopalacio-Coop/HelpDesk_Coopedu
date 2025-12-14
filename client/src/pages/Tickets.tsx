@@ -29,6 +29,10 @@ import {
   FileText,
   Receipt,
   MessageCircle,
+  Trash,
+  CheckSquare,
+  Square,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,6 +94,22 @@ export default function Tickets() {
   const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
   const [isNonCooperatorModalOpen, setIsNonCooperatorModalOpen] = useState(false);
   const [isCoordinatorChatOpen, setIsCoordinatorChatOpen] = useState(false);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+
+  const utils = trpc.useContext();
+  const hardDeleteMany = trpc.tickets.hardDeleteMany.useMutation({
+    onSuccess: async () => {
+      await utils.tickets.list.invalidate();
+      refetch();
+      setIsSelectMode(false);
+      setSelectedIds([]);
+    },
+    onError: (error) => {
+      alert(`Erro ao excluir: ${error.message}`);
+      console.error("Erro na exclusão:", error);
+    }
+  });
 
   const { data: tickets, isLoading, refetch } = trpc.tickets.list.useQuery(undefined, {
     refetchOnWindowFocus: false,
@@ -199,9 +219,41 @@ export default function Tickets() {
                     className="pl-8 h-9 w-40"
                   />
                 </div>
-                <button className="p-2 hover:bg-slate-100 rounded-full text-slate-500" title="Filtros">
-                  <Filter size={18} />
-                </button>
+                {isSelectMode ? (
+                  <>
+                    <button 
+                      onClick={() => {
+                        if (!window.confirm(`Tem certeza que deseja excluir ${selectedIds.length} tickets definitivamente?`)) return;
+                        hardDeleteMany.mutate({ ids: selectedIds });
+                      }}
+                      disabled={selectedIds.length === 0}
+                      className="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-full transition-colors disabled:opacity-50" 
+                      title="Excluir Selecionados"
+                    >
+                      <Trash size={18} />
+                    </button>
+                    <button 
+                      onClick={() => { setIsSelectMode(false); setSelectedIds([]); }}
+                      className="p-2 hover:bg-slate-100 rounded-full text-slate-500" 
+                      title="Cancelar Seleção"
+                    >
+                      <X size={18} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button 
+                      onClick={() => setIsSelectMode(true)}
+                      className="p-2 hover:bg-slate-100 rounded-full text-slate-500 hover:text-indigo-600" 
+                      title="Selecionar Tickets"
+                    >
+                      <CheckSquare size={18} />
+                    </button>
+                    <button className="p-2 hover:bg-slate-100 rounded-full text-slate-500" title="Filtros">
+                      <Filter size={18} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -214,7 +266,7 @@ export default function Tickets() {
                 filteredTickets.map((ticket) => (
                   <div
                     key={ticket.id}
-                    onClick={() => setSelectedId(ticket.id)}
+                    onClick={() => !isSelectMode && setSelectedId(ticket.id)}
       className={cn(
                       "group relative p-3 rounded-xl border transition-all duration-200 cursor-pointer hover:shadow-md",
                       selectedTicket?.id === ticket.id
@@ -223,7 +275,26 @@ export default function Tickets() {
                     )}
                   >
                     <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-bold text-indigo-600">#{ticket.protocol}</span>
+                      <div className="flex items-center gap-2">
+                        {isSelectMode && (
+                          <div 
+                            onClick={(e) => { 
+                              e.stopPropagation(); 
+                              setSelectedIds(prev => 
+                                prev.includes(ticket.id) ? prev.filter(i => i !== ticket.id) : [...prev, ticket.id]
+                              );
+                            }}
+                            className="text-slate-400 hover:text-indigo-600"
+                          >
+                            {selectedIds.includes(ticket.id) ? (
+                              <CheckSquare size={16} className="text-indigo-600" />
+                            ) : (
+                              <Square size={16} />
+                            )}
+                          </div>
+                        )}
+                        <span className="text-xs font-bold text-indigo-600">#{ticket.protocol}</span>
+                      </div>
                       <span
                         className={cn(
                           "px-2 py-0.5 rounded-full text-[9px] uppercase font-bold border",
