@@ -2,6 +2,9 @@ import { z } from "zod";
 import { protectedProcedure, router, isAdminOrManager } from "../_core/trpc";
 import { logUserAction } from "../_core/audit";
 import * as db from "../db";
+import * as whatsappConfig from "../whatsapp/config";
+import * as whatsappQr from "../whatsapp/serviceQr";
+import * as whatsappService from "../whatsapp/service";
 
 export const ticketsRouter = router({
   // Listar tickets com filtros e RBAC
@@ -350,6 +353,9 @@ export const ticketsRouter = router({
         mediaUrl: z.string().optional(),
       }))
       .mutation(async ({ input, ctx }) => {
+        const ticket = await db.getTicketById(input.ticketId);
+        if (!ticket) throw new Error("Ticket não encontrado");
+
         const id = await db.createTicketMessage({
           ticketId: input.ticketId,
           senderType: "atendente",
@@ -360,7 +366,6 @@ export const ticketsRouter = router({
         });
 
         // Automação: Se responder, muda status para Em Atendimento
-        const ticket = await db.getTicketById(input.ticketId);
         if (ticket && (ticket.status === "aberto" || ticket.status === "aguardando_departamento")) {
            // Mapeando para ENUM: EM ATENDIMENTO
            // Ajustar conforme necessidade real do usuario (usar ID 2 se for tabela relacional no futuro)
@@ -376,6 +381,38 @@ export const ticketsRouter = router({
              newValue: newStatus,
              comment: "Status atualizado automaticamente ao responder",
            });
+        }
+
+        // Enviar a mesma mensagem para o WhatsApp (modo QR ou Cloud) para manter histórico único
+        if (ticket?.cooperadoId) {
+          try {
+            const phones = await db.getCooperadoPhones(ticket.cooperadoId);
+            const cooperado = await db.getCooperadoById(ticket.cooperadoId);
+            const activePhones = phones.filter((p) => p.isActive !== false);
+            const primaryPhone =
+              activePhones.find((p) => p.phoneType === "whatsapp") ||
+              activePhones.find((p) => p.phoneType === "principal") ||
+              activePhones[0] ||
+              (cooperado?.whatsappNumber
+                ? { phone: cooperado.whatsappNumber, phoneType: "whatsapp", isActive: true }
+                : null);
+
+            if (primaryPhone?.phone) {
+              const activeMode = await whatsappConfig.getActiveType();
+              const result =
+                activeMode === "qr"
+                  ? await whatsappQr.sendQrMessage(primaryPhone.phone, input.message)
+                  : await whatsappService.sendWhatsAppMessage(primaryPhone.phone, input.message);
+
+              if (!result.success) {
+                console.warn("[Tickets] Falha ao refletir mensagem no WhatsApp", result.error);
+              }
+            } else {
+              console.warn("[Tickets] Cooperado sem telefone para envio WhatsApp");
+            }
+          } catch (err) {
+            console.warn("[Tickets] Erro ao enviar mensagem para WhatsApp", err);
+          }
         }
         
         return { id };

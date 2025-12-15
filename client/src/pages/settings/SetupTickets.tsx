@@ -85,7 +85,9 @@ type BaseEntity = {
   color?: string | null;
   slaMinutes?: number | null;
   isActive?: boolean | null;
-  department?: string | null;
+  department?: string | null; // legado para outros tabs
+  departmentId?: number | null;
+  departmentName?: string | null;
   acronym?: string | null;
   isDefault?: boolean | null;
 };
@@ -130,11 +132,11 @@ function InfoPill({ label, value }: { label: string; value: string | number | nu
 function CrudTable({ config }: { config: CrudConfig }) {
   const utils = trpc.useUtils();
   const { data, isLoading } = config.query.useQuery();
-  const departmentsQuery = config.fields.some((f) => f.key === "department")
+  const departmentsQuery = config.fields.some((f) => f.key === "departmentId" || f.key === "department")
     ? trpc.departments.list.useQuery()
     : undefined;
   const departmentOptions =
-    departmentsQuery?.data?.map((d: any) => ({ label: d.name, value: d.name })) ??
+    departmentsQuery?.data?.map((d: any) => ({ label: d.name, value: String(d.id) })) ??
     [{ label: "Atendimento", value: "Atendimento" }];
   const createMutation = config.create.useMutation({
     onSuccess: async () => {
@@ -182,7 +184,7 @@ function CrudTable({ config }: { config: CrudConfig }) {
     setEditing(null);
     const defaultForm: Record<string, any> = {};
     config.fields.forEach((f) => {
-      if (f.type === "select" && f.key === "department") {
+      if (f.type === "select" && (f.key === "department" || f.key === "departmentId")) {
         defaultForm[f.key as string] = departmentOptions[0]?.value ?? "Atendimento";
       }
     });
@@ -197,6 +199,8 @@ function CrudTable({ config }: { config: CrudConfig }) {
       color: item.color ?? "",
       slaMinutes: item.slaMinutes ?? "",
       department: (item as any).department ?? "",
+      departmentId: (item as any).departmentId ? String((item as any).departmentId) : "",
+      departmentName: (item as any).departmentName ?? "",
       acronym: (item as any).acronym ?? "",
       isDefault: (item as any).isDefault ?? false,
     });
@@ -208,6 +212,7 @@ function CrudTable({ config }: { config: CrudConfig }) {
     const payload = {
       ...form,
       slaMinutes: form.slaMinutes ? Number(form.slaMinutes) : null,
+      departmentId: form.departmentId ? Number(form.departmentId) : form.department ? Number(form.department) : null,
       isDefault: !!form.isDefault,
     };
     if (editing) {
@@ -278,7 +283,7 @@ function CrudTable({ config }: { config: CrudConfig }) {
                       ) : null}
                         {config.fields.some((f) => f.key === "department") && (
                           <Badge variant="outline" className="bg-muted/60">
-                            {(item as any).department ?? "Atendimento"}
+                            {(item as any).departmentName ?? (item as any).department ?? "Atendimento"}
                           </Badge>
                         )}
                         {config.fields.some((f) => f.key === "slaMinutes") && (
@@ -291,8 +296,8 @@ function CrudTable({ config }: { config: CrudConfig }) {
                     {config.fields.some((f) => f.key === "slaMinutes") && (
                       <TableCell>{item.slaMinutes ?? "-"}</TableCell>
                     )}
-                    {config.fields.some((f) => f.key === "department") && (
-                      <TableCell>{(item as any).department ?? "Atendimento"}</TableCell>
+                    {config.fields.some((f) => f.key === "department" || f.key === "departmentId") && (
+                      <TableCell>{(item as any).departmentName ?? (item as any).department ?? "Atendimento"}</TableCell>
                     )}
                     <TableCell>
                       <Badge variant={item.isActive ? "default" : "outline"} className={cn(!item.isActive && "text-muted-foreground")}>
@@ -374,8 +379,8 @@ function CrudTable({ config }: { config: CrudConfig }) {
                   </div>
                 );
               }
-                if (field.type === "select") {
-                  const options = field.options ?? (field.key === "department" ? departmentOptions : []);
+      if (field.type === "select") {
+                  const options = field.options ?? (field.key === "department" || field.key === "departmentId" ? departmentOptions : []);
                   return (
                     <div className="space-y-1.5" key={field.key as string}>
                       <Label>{field.label}</Label>
@@ -513,23 +518,14 @@ export default function SetupTickets() {
     // Checking server/db.ts... listTicketServiceTypes queries `ticketServiceTypes`. 
     // getAllAttendanceReasons queries `attendanceReasons`.
     // THEY ARE DIFFERENT TABLES.
-    // The user wants "Mativos de Atendimento". Tickets.tsx uses `attendanceReasons`.
-    // So Setup MUST manage `attendanceReasons` to be useful.
-    // Therefore, I must update `attendanceReasonsRouter` to support Delete/Toggle if I want full CRUD here.
-    // Or I just map create/update for now.
-    // Let's implement full CRUD in backend first? 
-    // Actually, let's keep the file content replacement focused on Status for now and do Reasons next step if complex.
-    // BUT the prompt asked for both.
-    // Let's use `attendanceReasons` for the tab.
-    // I will mock remove/toggle for now or handle gracefully if missing.
-    // actually, I will pause this Edit to update the Backend Router first.
-    remove: trpc.attendanceReasons.update as any, // Placeholder - avoiding break
-    toggle: trpc.attendanceReasons.update as any, // Placeholder
+    remove: trpc.attendanceReasons.delete,
+    toggle: trpc.attendanceReasons.toggleStatus,
     fields: [
       { key: "name", label: "Nome", required: true },
-      { key: "description", label: "Descrição" },
-      { key: "slaHours", label: "SLA (Horas)", type: "number" },
-      // parentId? isActive?
+      { key: "acronym", label: "Sigla" },
+      { key: "departmentId", label: "Departamento Responsável", type: "select" },
+      { key: "slaMinutes", label: "SLA (minutos)", type: "number" },
+      { key: "color", label: "Cor", type: "color" },
     ],
   };
 

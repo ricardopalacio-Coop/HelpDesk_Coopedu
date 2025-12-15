@@ -33,10 +33,12 @@ import {
   CheckSquare,
   Square,
   Check,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 type TicketListItem = {
   id: number;
@@ -47,6 +49,9 @@ type TicketListItem = {
   openedAt: string | Date;
   slaDeadline?: string | Date | null;
   cooperadoName?: string | null;
+  cooperadoId?: number | null;
+  contractName?: string | null;
+  reasonId?: number | null;
   channel?: string | null;
   currentDepartmentId?: number | null;
   assignedTo?: number | null;
@@ -96,6 +101,9 @@ export default function Tickets() {
   const [isCoordinatorChatOpen, setIsCoordinatorChatOpen] = useState(false);
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [elapsed, setElapsed] = useState<string>("-");
+  const [reasonOpen, setReasonOpen] = useState(false);
+  const [reasonSearch, setReasonSearch] = useState("");
 
   const utils = trpc.useContext();
   const hardDeleteMany = trpc.tickets.hardDeleteMany.useMutation({
@@ -113,7 +121,10 @@ export default function Tickets() {
 
   const { data: tickets, isLoading, refetch } = trpc.tickets.list.useQuery(undefined, {
     refetchOnWindowFocus: false,
+    refetchInterval: 4000,
+    refetchIntervalInBackground: true,
   });
+  const reasonsQuery = trpc.attendanceReasons.list.useQuery();
   const ticketList: TicketListItem[] = (tickets as TicketListItem[]) || [];
 
   const filteredTickets = useMemo(() => {
@@ -139,8 +150,40 @@ export default function Tickets() {
 
   const { data: messages, refetch: refetchMessages } = trpc.tickets.messages.list.useQuery(
     selectedTicket ? { ticketId: selectedTicket.id } : (null as any),
-    { enabled: !!selectedTicket, refetchInterval: 5000 }
+    { enabled: !!selectedTicket, refetchInterval: 5000, refetchIntervalInBackground: true }
   );
+
+  useEffect(() => {
+    const ticket = selectedTicket;
+    const opened = ticket ? new Date(ticket.openedAt) : null;
+    const isClosed = ticket?.status?.toLowerCase().includes("fechado");
+    const closedAt = isClosed && (ticket as any).closedAt ? new Date((ticket as any).closedAt) : null;
+    const compute = () => {
+      if (!opened) {
+        setElapsed("-");
+        return;
+      }
+      const end = closedAt ?? new Date();
+      const diff = Math.max(0, end.getTime() - opened.getTime());
+      const h = Math.floor(diff / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      const s = Math.floor((diff % 60000) / 1000);
+      const pad = (v: number) => v.toString().padStart(2, "0");
+      setElapsed(`${pad(h)}:${pad(m)}:${pad(s)}`);
+    };
+    compute();
+    const id = closedAt ? undefined : setInterval(compute, 1000);
+    return () => {
+      if (id) clearInterval(id);
+    };
+  }, [selectedTicket]);
+
+  const closeTicketMutation = trpc.tickets.closeTicket.useMutation({
+    onSuccess: async () => {
+      await refetch();
+      await refetchMessages();
+    },
+  });
 
   const updateStatus = trpc.tickets.updateStatus.useMutation({
     onSuccess: () => {
@@ -152,6 +195,13 @@ export default function Tickets() {
     onSuccess: async () => {
       setMessageDraft("");
       await refetchMessages();
+      await refetch();
+    },
+  });
+
+  const updateDetails = trpc.tickets.updateDetails.useMutation({
+    onSuccess: async () => {
+      await refetch();
     },
   });
 
@@ -306,22 +356,97 @@ export default function Tickets() {
                     </div>
                     <div className="mb-2">
                       <h4 className="font-semibold text-sm text-slate-800 line-clamp-1 leading-tight">
-                        {ticket.cooperadoName || "Cooperado não informado"}
+                        {ticket.cooperadoName || "Não Cooperado"}
                       </h4>
                       <div className="flex items-center text-[11px] text-slate-400 font-medium mt-0.5 overflow-hidden">
-                        <span className="truncate">{ticket.description || "Sem descrição"}</span>
+                        <span className="truncate">
+                          {ticket.cooperadoId
+                            ? ticket.contractName || "Contrato não informado"
+                            : "Não Cooperado"}
+                        </span>
                       </div>
                     </div>
                     <div className="mb-3">
-                      <button className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border bg-slate-100 text-slate-600 border-slate-200 hover:opacity-80 transition-opacity">
-                        {ticket.channel || "Motivo não informado"}
-                        <ChevronDown size={10} className="opacity-50" />
-                      </button>
+                      <label className="text-[10px] uppercase text-slate-400 font-semibold mb-1 block">Motivo de Atendimento</label>
+                      <Popover open={reasonOpen} onOpenChange={setReasonOpen}>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-2 text-xs font-semibold rounded-md px-3 py-1.5 border transition-colors min-w-[160px] max-w-full"
+                            style={{
+                              backgroundColor:
+                                (reasonsQuery.data as any[] | undefined)?.find((r) => r.id === ticket.reasonId)?.color ||
+                                "#e2e8f0",
+                              color: (reasonsQuery.data as any[] | undefined)?.find((r) => r.id === ticket.reasonId)?.color
+                                ? "#fff"
+                                : "#475569",
+                              borderColor: (reasonsQuery.data as any[] | undefined)?.find((r) => r.id === ticket.reasonId)?.color
+                                ? "transparent"
+                                : "#cbd5e1",
+                            }}
+                          >
+                            <span className="truncate">
+                              {(reasonsQuery.data as any[] | undefined)?.find((r) => r.id === ticket.reasonId)?.name ||
+                                "Motivo não informado"}
+                            </span>
+                            <ChevronDown size={12} className="opacity-80" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-80 p-2">
+                          <div className="space-y-2">
+                            <Input
+                              placeholder="Buscar motivo..."
+                              value={reasonSearch}
+                              onChange={(e) => setReasonSearch(e.target.value)}
+                              className="h-8 text-xs"
+                            />
+                            <div className="max-h-60 overflow-y-auto space-y-1">
+                              <button
+                                type="button"
+                                className="w-full text-left text-xs px-2 py-1.5 rounded hover:bg-slate-100 flex items-center gap-2 border border-slate-200"
+                                onClick={() => {
+                                  updateDetails.mutate({ id: ticket.id, reasonId: undefined });
+                                  setReasonOpen(false);
+                                  setReasonSearch("");
+                                }}
+                              >
+                                <span className="h-2.5 w-2.5 rounded-full bg-slate-300 border border-white/60" />
+                                Sem Motivo
+                              </button>
+                              {(reasonsQuery.data as any[] | undefined)
+                                ?.filter((r) => r.name.toLowerCase().includes(reasonSearch.toLowerCase()))
+                                .map((r) => (
+                                  <button
+                                    key={r.id}
+                                    type="button"
+                                    className="w-full text-left text-xs px-2 py-1.5 rounded flex items-center gap-2 border border-slate-200 hover:brightness-95"
+                                    onClick={() => {
+                                      updateDetails.mutate({ id: ticket.id, reasonId: r.id });
+                                      setReasonOpen(false);
+                                      setReasonSearch("");
+                                    }}
+                                    style={{
+                                      backgroundColor: r.color || "#f8fafc",
+                                      color: r.color ? "#fff" : "#0f172a",
+                                      borderColor: r.color ? "transparent" : "#e2e8f0",
+                                    }}
+                                  >
+                                    <span className="h-2.5 w-2.5 rounded-full border border-white/60" style={{ backgroundColor: r.color || "#cbd5e1" }} />
+                                    <span className="truncate">{r.name}</span>
+                                  </button>
+                                ))}
+                            </div>
+                          </div>
+                        </PopoverContent>
+                      </Popover>
                     </div>
                     <div className="flex items-end justify-between pt-2 border-t border-slate-100">
                       <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium">
                         <Clock size={12} />
                         <span>{formatDate(ticket.openedAt)}</span>
+                        {selectedTicket && selectedTicket.id === ticket.id ? (
+                          <span className="text-indigo-600 font-bold ml-2">{elapsed}</span>
+                        ) : null}
         </div>
         <div className="flex items-center gap-2">
                         <div className="flex items-center gap-2">
@@ -411,9 +536,10 @@ export default function Tickets() {
 
                   <div className="flex-1 p-6 overflow-y-auto space-y-6 bg-slate-50/30">
                     <div className="flex justify-center">
-                      <span className="text-xs bg-slate-200 text-slate-500 px-3 py-1 rounded-full">
-                        {selectedTicket ? formatDate(selectedTicket.openedAt).split(",")[0] : ""}
-                      </span>
+                  <span className="text-xs bg-slate-200 text-slate-500 px-3 py-1 rounded-full flex items-center gap-2">
+                    {selectedTicket ? formatDate(selectedTicket.openedAt).split(",")[0] : ""}
+                    {selectedTicket ? <span className="text-indigo-600 font-semibold">{elapsed}</span> : null}
+                  </span>
                     </div>
                     {(messages as TicketMessage[] | undefined)?.map((msg) => {
                       const isOut = msg.senderType !== "cooperado";
@@ -506,9 +632,15 @@ export default function Tickets() {
                         <CreditCard size={18} />
                       </button>
                       <div className="flex-1 min-w-[20px]" />
-                      <button className="text-xs flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 rounded-lg transition-colors">
+                      <button
+                        onClick={() => selectedTicket && closeTicketMutation.mutate({ ticketId: selectedTicket.id })}
+                        className="text-xs flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 rounded-lg transition-colors"
+                        disabled={closeTicketMutation.isPending}
+                      >
                         <XCircle size={14} />
-                        <span className="font-semibold">Fechar Ticket</span>
+                        <span className="font-semibold">
+                          {closeTicketMutation.isPending ? "Fechando..." : "Fechar Ticket"}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -529,7 +661,12 @@ export default function Tickets() {
                           <div>
                             <label className="text-xs font-semibold text-slate-400 uppercase">Cooperado</label>
                             <p className="text-sm text-slate-700 font-medium">
-                              {selectedTicket?.cooperadoName || "Cooperado não informado"}
+                              {selectedTicket?.cooperadoName || "Não Cooperado"}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {selectedTicket?.cooperadoId
+                                ? (selectedTicket as any).contractName || "Contrato não informado"
+                                : "Não Cooperado"}
                             </p>
                           </div>
                           <div className="text-right">

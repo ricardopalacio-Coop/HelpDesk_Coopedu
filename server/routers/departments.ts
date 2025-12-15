@@ -109,46 +109,54 @@ export const attendanceReasonsRouter = router({
   create: protectedProcedure
     .input(z.object({
       name: z.string().min(1),
-      description: z.string().optional(),
+      acronym: z.string().optional(),
+      description: z.string().optional(), // manter compat, mas tratado como observação opcional
       parentId: z.number().optional(),
-      slaHours: z.number().default(48),
+      slaMinutes: z.number().int().nonnegative().default(60),
+      color: z.string().optional(),
+      departmentId: z.number().optional(),
     }))
     .mutation(async ({ input, ctx }) => {
-      // Apenas administradores podem criar motivos
       if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem criar motivos de atendimento");
       }
-      
+
       const id = await db.createAttendanceReason({
-        ...input,
         name: normalizeText(input.name),
+        acronym: input.acronym,
         description: input.description ? normalizeText(input.description) : undefined,
+        parentId: input.parentId,
+        slaHours: input.slaMinutes, // coluna compat armazena minutos
+        color: input.color,
+        departmentId: input.departmentId,
         isActive: true,
       });
       return { id };
     }),
 
-  // Atualizar motivo de atendimento
   update: protectedProcedure
     .input(z.object({
       id: z.number(),
       name: z.string().min(1).optional(),
+      acronym: z.string().optional(),
       description: z.string().optional(),
       parentId: z.number().optional(),
-      slaHours: z.number().optional(),
+      slaMinutes: z.number().int().nonnegative().optional(),
+      color: z.string().optional(),
+      departmentId: z.number().optional(),
       isActive: z.boolean().optional(),
     }))
     .mutation(async ({ input, ctx }) => {
-      // Apenas administradores podem atualizar motivos
       if ((ctx.profileRole || ctx.user.role) !== "admin") {
         throw new Error("Acesso negado: apenas administradores podem atualizar motivos de atendimento");
       }
       
-      const { id, ...data } = input;
+      const { id, slaMinutes, ...data } = input;
       const normalizedData = {
         ...data,
         ...(data.name && { name: normalizeText(data.name) }),
         ...(data.description && { description: normalizeText(data.description) }),
+        ...(slaMinutes !== undefined ? { slaHours: slaMinutes } : {}),
       };
       await db.updateAttendanceReason(id, normalizedData);
       return { success: true };

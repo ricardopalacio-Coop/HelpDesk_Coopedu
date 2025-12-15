@@ -125,6 +125,7 @@ type Conversation = {
   id: number;
   title: string;
   ticketLine?: string;
+  contractName?: string | null;
   phoneLine?: string;
   statusLine?: string;
   displayPhoneLine?: string;
@@ -166,6 +167,7 @@ export default function WhatsAppChat() {
     {
       refetchOnWindowFocus: true,
       refetchInterval: 4000,
+      refetchIntervalInBackground: true,
     }
   );
 
@@ -174,13 +176,14 @@ export default function WhatsAppChat() {
   // Mensagens do ticket selecionado
   const messagesQuery = trpc.tickets.messages.list.useQuery(
     selectedConversation ? { ticketId: selectedConversation.id } : undefined as any,
-    { enabled: Boolean(selectedConversation), refetchInterval: 4000 }
+    { enabled: Boolean(selectedConversation), refetchInterval: 4000, refetchIntervalInBackground: true }
   );
 
   const sendMessageMutation = trpc.whatsapp.sendMessage.useMutation({
     onSuccess: () => {
       setMessage("");
       messagesQuery.refetch();
+      ticketsQuery.refetch();
     },
     onError: (error) => {
       toast.error(error.message || "Falha ao enviar mensagem");
@@ -296,6 +299,9 @@ export default function WhatsAppChat() {
         const phone = phoneFromDesc || phoneRaw || displayPhoneDesc;
         const phoneFormatted = phone ? formatPhone(phone) : undefined;
         const displayPhoneFormatted = displayPhoneDesc ? formatPhone(displayPhoneDesc) : undefined;
+        const contractLabel = t.cooperadoId
+          ? t.contractName || (t.contractId ? `Contrato #${t.contractId}` : "Contrato não informado")
+          : "Não Cooperado";
         const display = verifiedNameDesc || name || phoneFormatted || (t.protocol ? `Ticket ${t.protocol}` : `Ticket #${t.id}`);
         const ticketLine = t.protocol ? `Nrº${t.protocol}` : "";
         const phoneLine = phoneFormatted ?? "";
@@ -307,6 +313,7 @@ export default function WhatsAppChat() {
           id: t.id,
           title: display,
           ticketLine,
+          contractName: contractLabel,
           phoneLine,
           displayPhoneLine,
           verifiedLine,
@@ -583,9 +590,14 @@ export default function WhatsAppChat() {
                           {selectedConversation.title}
                           <span className="text-[10px] font-normal text-slate-400 bg-white/5 px-1.5 py-0.5 rounded border border-white/10">{selectedConversation.ticketLine || "WA"}</span>
                         </h2>
-                        <div className="flex items-center gap-2">
-                          <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(selectedConversation.status).split(' ')[0]}`}></div>
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wide">{getStatusLabel(selectedConversation.status)}</span>
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-2">
+                            <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(selectedConversation.status).split(' ')[0]}`}></div>
+                            <span className="text-[10px] text-slate-400 uppercase tracking-wide">{getStatusLabel(selectedConversation.status)}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-300">
+                            {selectedConversation.contractName || "Contrato não informado"}
+                          </span>
                         </div>
                       </div>
                     </div>

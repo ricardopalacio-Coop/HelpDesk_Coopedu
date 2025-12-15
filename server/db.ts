@@ -1780,12 +1780,29 @@ export async function deleteContract(id: number) {
 // MOTIVOS DE ATENDIMENTO
 // ============================================================================
 
+function generateAcronym(name?: string | null) {
+  if (!name) return null;
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) {
+    const word = parts[0];
+    return word.slice(0, 4).toUpperCase();
+  }
+  const initials = parts.map((p) => p[0]?.toUpperCase()).join("");
+  return initials.slice(0, 6);
+}
+
 export async function getAllAttendanceReasons() {
   const db = await getDb();
   if (!db) return [];
   
-  return await db.select().from(attendanceReasons)
-    .where(eq(attendanceReasons.isActive, true))
+  return await db
+    .select({
+      ...attendanceReasons,
+      slaMinutes: attendanceReasons.slaHours,
+      departmentName: departments.name,
+    })
+    .from(attendanceReasons)
+    .leftJoin(departments, eq(departments.id, attendanceReasons.departmentId))
     .orderBy(attendanceReasons.name);
 }
 
@@ -1793,7 +1810,14 @@ export async function getAttendanceReasonById(id: number) {
   const db = await getDb();
   if (!db) return undefined;
   
-  const result = await db.select().from(attendanceReasons)
+  const result = await db
+    .select({
+      ...attendanceReasons,
+      slaMinutes: attendanceReasons.slaHours,
+      departmentName: departments.name,
+    })
+    .from(attendanceReasons)
+    .leftJoin(departments, eq(departments.id, attendanceReasons.departmentId))
     .where(eq(attendanceReasons.id, id))
     .limit(1);
   
@@ -1803,16 +1827,61 @@ export async function getAttendanceReasonById(id: number) {
 export async function createAttendanceReason(reason: InsertAttendanceReason) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+
+  const color =
+    reason.color && reason.color.trim().length > 0
+      ? reason.color
+      : await pickColor(db, attendanceReasons, "#2563eb");
+
+  const acronym = reason.acronym && reason.acronym.trim().length > 0
+    ? reason.acronym.trim().toUpperCase()
+    : generateAcronym(reason.name);
+
+  const payload: InsertAttendanceReason = {
+    ...reason,
+    acronym,
+    color,
+    // slaHours armazena minutos (por compatibilidade). Se vier slaHours, usar; senão slaMinutes? handled na camada de rota.
+  };
   
-  const result = await db.insert(attendanceReasons).values(reason);
+  const result = await db.insert(attendanceReasons).values(payload);
   return result[0].insertId;
 }
 
 export async function updateAttendanceReason(id: number, data: Partial<InsertAttendanceReason>) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+
+  const existing = await getAttendanceReasonById(id);
+  if (!existing) throw new Error("Motivo não encontrado");
+
+  const color =
+    data.color === undefined
+      ? existing.color
+      : data.color && data.color.trim().length > 0
+        ? data.color
+        : await pickColor(db, attendanceReasons, "#2563eb");
+
+  const acronym =
+    data.acronym === undefined
+      ? existing.acronym
+      : data.acronym && data.acronym.trim().length > 0
+        ? data.acronym.trim().toUpperCase()
+        : generateAcronym(data.name ?? existing.name);
+
+  const payload: Partial<InsertAttendanceReason> = {
+    ...data,
+    acronym,
+    color,
+  };
   
-  await db.update(attendanceReasons).set(data).where(eq(attendanceReasons.id, id));
+  await db.update(attendanceReasons).set(payload).where(eq(attendanceReasons.id, id));
+}
+
+export async function deleteAttendanceReason(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(attendanceReasons).set({ isActive: false }).where(eq(attendanceReasons.id, id));
 }
 
 // ============================================================================
@@ -1840,8 +1909,10 @@ export async function getAllTickets(filters?: {
       cooperadoName: cooperados.name,
       cooperadoWhatsApp: cooperados.whatsappNumber,
       cooperadoPhonePreferred: sql<string | null>`COALESCE(${cooperadoPhones.phone}, ${cooperados.whatsappNumber})`,
+      contractName: contracts.name,
     })
     .from(tickets)
+    .leftJoin(contracts, eq(contracts.id, tickets.contractId))
     .leftJoin(cooperados, eq(cooperados.id, tickets.cooperadoId))
     .leftJoin(
       cooperadoPhones,

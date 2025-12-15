@@ -254,7 +254,10 @@ export const attendanceReasons = mysqlTable("attendance_reasons", {
   parentId: int("parentId").references((): any => attendanceReasons.id),
   name: varchar("name", { length: 255 }).notNull(),
   description: text("description"),
-  slaHours: int("slaHours").default(48).notNull(),
+  acronym: varchar("acronym", { length: 50 }),
+  slaHours: int("slaHours").default(48).notNull(), // armazenado em minutos
+  color: varchar("color", { length: 32 }),
+  departmentId: int("departmentId").references(() => departments.id),
   isActive: boolean("isActive").default(true).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
