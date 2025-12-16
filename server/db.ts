@@ -15,7 +15,6 @@ import {
   type InsertTicketHistory, type InsertTicketTimeTracking, type InsertCsatSurvey,
   type InsertWhatsappSession, type InsertQuickMessage, type UserProfileType,
   type InsertCooperativa, type InsertTicketStatus, type InsertTicketServiceType, type InsertTicketType, type InsertTicketCriticity,
-  type InsertCooperativaBusinessHour, type InsertCooperativaHoliday,
   type InsertEmailAccount, type InsertEmailCredential, type InsertEmailTestLog, type InsertEmailEvent, type InsertEmailAttachment,
   type EmailAccount, type EmailCredential
 } from "../drizzle/schema";
@@ -34,6 +33,10 @@ let _db: ReturnType<typeof drizzle> | null = null;
 type DatabaseInstance = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 let migrationsApplied = false;
 let supabaseSyncApplied = false;
+
+// Tipos inferidos direto das tabelas (não existem exports dedicados no schema)
+type InsertCooperativaBusinessHour = typeof cooperativaBusinessHours.$inferInsert;
+type InsertCooperativaHoliday = typeof cooperativaHolidays.$inferInsert;
 
 const DEFAULT_COUNTRY_CODE =
   (process.env.WHATSAPP_DEFAULT_COUNTRY_CODE ?? "55").replace(/\D/g, "") || "55";
@@ -665,7 +668,6 @@ export async function createSystemUser(input: UserInput) {
       const { data, error } = await supabase!.auth.admin.inviteUserByEmail(
         normalizedEmail,
         {
-          phone: normalizedPhone ?? undefined,
           data: {
             fullName: input.fullName,
             nickname,
@@ -935,10 +937,11 @@ function digitsOrTrim(value: string | null | undefined) {
 }
 
 function normalizeCooperativa(input: Partial<InsertCooperativa>): Partial<InsertCooperativa> {
+  const normalizedCnpj = input.cnpj === undefined ? undefined : (digitsOrTrim(input.cnpj) ?? undefined);
   return {
     ...input,
     ...(input.name && { name: normalizeText(input.name) }),
-    ...(input.cnpj && { cnpj: digitsOrTrim(input.cnpj) }),
+    ...(input.cnpj !== undefined && { cnpj: normalizedCnpj }),
     ...(input.email !== undefined && { email: asNull(input.email)?.toLowerCase() ?? null }),
     ...(input.phone !== undefined && { phone: digitsOrTrim(input.phone) }),
     ...(input.whatsapp !== undefined && { whatsapp: digitsOrTrim(input.whatsapp) }),
@@ -1061,7 +1064,7 @@ export async function getCooperativaStats() {
   };
 }
 
-async function getDefaultCooperativaId(dbClient: Awaited<ReturnType<typeof getDb>>) {
+async function getDefaultCooperativaId(dbClient: DatabaseInstance) {
   const row = await dbClient
     .select({ id: cooperativas.id })
     .from(cooperativas)
@@ -1084,7 +1087,7 @@ const DEFAULT_HOURS: Array<Omit<InsertCooperativaBusinessHour, "cooperativaId">>
   { weekday: 6, openTime: "09:00", closeTime: "13:00", isClosed: true },
 ];
 
-async function ensureBusinessHours(cooperativaId: number, dbClient: Awaited<ReturnType<typeof getDb>>) {
+async function ensureBusinessHours(cooperativaId: number, dbClient: DatabaseInstance) {
   const existing = await dbClient
     .select()
     .from(cooperativaBusinessHours)
@@ -1177,35 +1180,43 @@ function formatDateUTC(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
+function parseISODateUTC(iso: string) {
+  const [y, m, d] = iso.split("-").map((n) => Number(n));
+  return new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+}
+
 function generateNationalHolidays(year: number) {
   const easter = computeEaster(year);
+  const fixed = (iso: string) => ({ key: iso, date: parseISODateUTC(iso) });
+  const movable = (d: Date) => ({ key: formatDateUTC(d), date: d });
+
   return [
-    { name: "Confraternização Universal", date: `${year}-01-01` },
-    { name: "Carnaval", date: formatDateUTC(addDaysUTC(easter, -47)) },
-    { name: "Sexta-feira Santa", date: formatDateUTC(addDaysUTC(easter, -2)) },
-    { name: "Tiradentes", date: `${year}-04-21` },
-    { name: "Dia do Trabalho", date: `${year}-05-01` },
-    { name: "Corpus Christi", date: formatDateUTC(addDaysUTC(easter, 60)) },
-    { name: "Independência do Brasil", date: `${year}-09-07` },
-    { name: "Nossa Senhora Aparecida", date: `${year}-10-12` },
-    { name: "Finados", date: `${year}-11-02` },
-    { name: "Proclamação da República", date: `${year}-11-15` },
-    { name: "Natal", date: `${year}-12-25` },
+    { name: "Confraternização Universal", ...fixed(`${year}-01-01`) },
+    { name: "Carnaval", ...movable(addDaysUTC(easter, -47)) },
+    { name: "Sexta-feira Santa", ...movable(addDaysUTC(easter, -2)) },
+    { name: "Tiradentes", ...fixed(`${year}-04-21`) },
+    { name: "Dia do Trabalho", ...fixed(`${year}-05-01`) },
+    { name: "Corpus Christi", ...movable(addDaysUTC(easter, 60)) },
+    { name: "Independência do Brasil", ...fixed(`${year}-09-07`) },
+    { name: "Nossa Senhora Aparecida", ...fixed(`${year}-10-12`) },
+    { name: "Finados", ...fixed(`${year}-11-02`) },
+    { name: "Proclamação da República", ...fixed(`${year}-11-15`) },
+    { name: "Natal", ...fixed(`${year}-12-25`) },
   ];
 }
 
-async function ensureNationalHolidays(cooperativaId: number, year: number, dbClient: Awaited<ReturnType<typeof getDb>>) {
+async function ensureNationalHolidays(cooperativaId: number, year: number, dbClient: DatabaseInstance) {
   const existing = await dbClient
     .select()
     .from(cooperativaHolidays)
     .where(eq(cooperativaHolidays.cooperativaId, cooperativaId));
 
   const existingDates = new Set(
-    existing.map((h: any) => formatDateUTC(new Date(h.date)))
+    existing.map((h: any) => formatDateUTC(h.date instanceof Date ? h.date : new Date(h.date)))
   );
 
   const toInsert = generateNationalHolidays(year).filter(
-    (h) => !existingDates.has(h.date)
+    (h) => !existingDates.has(h.key)
   );
 
   if (toInsert.length === 0) return;
@@ -1696,7 +1707,13 @@ export async function getAllContracts(filters?: {
   const page = Math.max(filters?.page ?? 1, 1);
   const pageSize = Math.min(Math.max(filters?.pageSize ?? DEFAULT_LIST_PAGE_SIZE, 1), MAX_LIST_PAGE_SIZE);
 
-  let query = db.select().from(contracts);
+  let query = db
+    .select({
+      ...contracts,
+      coordinatorName: cooperados.name,
+    })
+    .from(contracts)
+    .leftJoin(cooperados, eq(contracts.coordinatorCooperadoId, cooperados.id));
   
   const conditions = [];
   if (filters?.status) {
@@ -1720,7 +1737,15 @@ export async function getContractById(id: number) {
   const db = await getDb();
   if (!db) return undefined;
   
-  const result = await db.select().from(contracts).where(eq(contracts.id, id)).limit(1);
+  const result = await db
+    .select({
+      ...contracts,
+      coordinatorName: cooperados.name,
+    })
+    .from(contracts)
+    .leftJoin(cooperados, eq(contracts.coordinatorCooperadoId, cooperados.id))
+    .where(eq(contracts.id, id))
+    .limit(1);
   return result.length > 0 ? result[0] : undefined;
 }
 
@@ -1728,7 +1753,13 @@ export async function getSpecialContract() {
   const db = await getDb();
   if (!db) return undefined;
   
-  const result = await db.select().from(contracts)
+  const result = await db
+    .select({
+      ...contracts,
+      coordinatorName: cooperados.name,
+    })
+    .from(contracts)
+    .leftJoin(cooperados, eq(contracts.coordinatorCooperadoId, cooperados.id))
     .where(eq(contracts.isSpecial, true))
     .limit(1);
   
@@ -1835,15 +1866,21 @@ export async function getAllAttendanceReasons() {
   const db = await getDb();
   if (!db) return [];
   
-  return await db
+  const rows = await db
     .select({
-      ...attendanceReasons,
+      reason: attendanceReasons,
       slaMinutes: attendanceReasons.slaHours,
       departmentName: departments.name,
     })
     .from(attendanceReasons)
     .leftJoin(departments, eq(departments.id, attendanceReasons.departmentId))
     .orderBy(attendanceReasons.name);
+
+  return rows.map((r) => ({
+    ...r.reason,
+    slaMinutes: r.slaMinutes,
+    departmentName: r.departmentName,
+  }));
 }
 
 export async function getAttendanceReasonById(id: number) {
@@ -1852,7 +1889,7 @@ export async function getAttendanceReasonById(id: number) {
   
   const result = await db
     .select({
-      ...attendanceReasons,
+      reason: attendanceReasons,
       slaMinutes: attendanceReasons.slaHours,
       departmentName: departments.name,
     })
@@ -1860,8 +1897,14 @@ export async function getAttendanceReasonById(id: number) {
     .leftJoin(departments, eq(departments.id, attendanceReasons.departmentId))
     .where(eq(attendanceReasons.id, id))
     .limit(1);
-  
-  return result.length > 0 ? result[0] : undefined;
+
+  const row = result[0];
+  if (!row) return undefined;
+  return {
+    ...row.reason,
+    slaMinutes: row.slaMinutes,
+    departmentName: row.departmentName,
+  };
 }
 
 export async function createAttendanceReason(reason: InsertAttendanceReason) {
@@ -1945,7 +1988,7 @@ export async function getAllTickets(filters?: {
 
   let query = db
     .select({
-      ...tickets,
+      ticket: tickets,
       cooperadoName: cooperados.name,
       cooperadoWhatsApp: cooperados.whatsappNumber,
       cooperadoPhonePreferred: sql<string | null>`COALESCE(${cooperadoPhones.phone}, ${cooperados.whatsappNumber})`,
@@ -1990,10 +2033,18 @@ export async function getAllTickets(filters?: {
     query = query.where(and(...conditions)) as any;
   }
   
-  return await query
+  const rows = await query
     .orderBy(desc(tickets.createdAt))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
+
+  return rows.map((r: any) => ({
+    ...r.ticket,
+    cooperadoName: r.cooperadoName,
+    cooperadoWhatsApp: r.cooperadoWhatsApp,
+    cooperadoPhonePreferred: r.cooperadoPhonePreferred,
+    contractName: r.contractName,
+  }));
 }
 
 export async function getTicketById(id: number) {

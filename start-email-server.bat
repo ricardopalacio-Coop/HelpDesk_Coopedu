@@ -20,7 +20,8 @@ if not exist "node_modules" (
 )
 
 echo [INFO] Configurando variaveis de ambiente...
-set DATABASE_URL=mysql://root:yu1TPfqXtW8iUc305FM46DlC7EB9Qd2s@localhost:3306/helpdesk_local
+REM Padrao do projeto: MySQL Docker em localhost:3307 usando o DB app_db
+set DATABASE_URL=mysql://root:root@localhost:3307/app_db
 set NODE_ENV=development
 set RUN_MIGRATIONS_ON_START=true
 

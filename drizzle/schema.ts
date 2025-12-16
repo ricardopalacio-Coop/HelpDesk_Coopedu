@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, bigint, boolean, date, json, uniqueIndex } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, bigint, boolean, date, json, uniqueIndex, index } from "drizzle-orm/mysql-core";
 import { relations } from "drizzle-orm";
 
 /**
@@ -235,6 +235,7 @@ export const cooperadoBankData = mysqlTable("cooperado_bank_data", {
 export const contracts: any = mysqlTable("contracts", {
   id: int("id").autoincrement().primaryKey(),
   cooperadoId: int("cooperadoId").references(() => cooperados.id),
+  coordinatorCooperadoId: int("coordinatorCooperadoId").references(() => cooperados.id, { onDelete: "set null" }),
   name: varchar("name", { length: 255 }).notNull(),
   city: varchar("city", { length: 100 }).notNull(),
   state: varchar("state", { length: 2 }).notNull(),
@@ -243,7 +244,9 @@ export const contracts: any = mysqlTable("contracts", {
   isSpecial: boolean("isSpecial").default(false).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (table) => ({
+  coordinatorCooperadoIdIdx: index("contracts_coordinator_cooperado_id_idx").on(table.coordinatorCooperadoId),
+}));
 
 // ============================================================================
 // MOTIVOS DE ATENDIMENTO

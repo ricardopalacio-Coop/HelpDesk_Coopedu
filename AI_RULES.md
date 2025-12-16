@@ -61,11 +61,6 @@ You are a **Senior Fullstack Engineer** and **Tech Lead**.
   2. Check logs (`docker logs <container_id>`).
   3. Verify `.env` credentials.
 
-## 5. 🚀 Deployment (Zeabur)
-- **Dockerfile:** Must expose port **8080**.
-- **Dependencies:** Ensure Python/Node images install required system libs (e.g., `libnss3`, `chromium-driver`) for automation tools.
-- **Healthchecks:** Essential for keeping services alive.
-
-## 6. 🧠 Interaction Guidelines
+## 5. 🧠 Interaction Guidelines
 - **Schema First:** Check `@drizzle/schema.ts` before writing API code.
 - **Data Safety:** Never suggest `DROP DATABASE` unless explicitly asked.

@@ -1,3 +1,5 @@
+import "dotenv/config";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import * as schema from "./schema.js";
@@ -18,6 +20,13 @@ async function seed() {
   try {
     // 1. Criar departamentos iniciais
     console.log("📁 Criando departamentos...");
+    const existingDepartments = await db
+      .select({ id: schema.departments.id })
+      .from(schema.departments)
+      .limit(1);
+    if (existingDepartments.length > 0) {
+      console.log("ℹ️ Departamentos já existem, pulando etapa");
+    } else {
     const departmentNames = [
       "Atendimento",
       "Ouvidoria",
@@ -37,18 +46,40 @@ async function seed() {
       });
     }
     console.log(`✅ ${departmentNames.length} departamentos criados`);
+    }
 
     // 2. Criar contrato especial "NÃO COOPERADO"
     console.log("📄 Criando contrato especial...");
-    await db.insert(schema.contracts).values({
-      name: "NÃO COOPERADO",
-      status: "ativo",
-      isSpecial: true,
-    });
-    console.log("✅ Contrato 'NÃO COOPERADO' criado");
+    const existingSpecialContract = await db
+      .select({ id: schema.contracts.id })
+      .from(schema.contracts)
+      .where(eq(schema.contracts.name, "NÃO COOPERADO"))
+      .limit(1);
+
+    if (existingSpecialContract.length > 0) {
+      console.log("ℹ️ Contrato 'NÃO COOPERADO' já existe, pulando etapa");
+    } else {
+      await db.insert(schema.contracts).values({
+        name: "NÃO COOPERADO",
+        city: "N/A",
+        state: "NA",
+        status: "ativo",
+        isSpecial: true,
+      });
+      console.log("✅ Contrato 'NÃO COOPERADO' criado");
+    }
 
     // 3. Criar motivos de atendimento hierárquicos
     console.log("📋 Criando motivos de atendimento...");
+    const existingReasons = await db
+      .select({ id: schema.attendanceReasons.id })
+      .from(schema.attendanceReasons)
+      .limit(1);
+    if (existingReasons.length > 0) {
+      console.log("ℹ️ Motivos de atendimento já existem, pulando etapa");
+      console.log("🎉 Seed concluído com sucesso!");
+      return;
+    }
     
     // Motivos principais
     const financeiroResult = await db.insert(schema.attendanceReasons).values({

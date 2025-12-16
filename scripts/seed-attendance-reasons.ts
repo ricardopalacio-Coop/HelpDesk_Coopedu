@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { createAttendanceReason, getDb } from "../server/db";
 
-const DEFAULT_DB = "mysql://root:root@localhost:3307/app_db_cursor";
+const DEFAULT_DB = "mysql://root:root@localhost:3307/app_db";
 
 const motivos = [
   "ALT. CONTA",

@@ -33,6 +33,7 @@ export const contractsRouter = router({
   create: protectedProcedure
     .input(z.object({
       cooperadoId: z.number().optional(),
+      coordinatorCooperadoId: z.number().nullable().optional(),
       name: z.string().min(1),
       city: z.string().min(1),
       state: z.string().length(2),
@@ -47,6 +48,7 @@ export const contractsRouter = router({
         city: normalizeText(input.city),
         state: normalizeText(input.state),
         validityDate: input.validityDate || null,
+        coordinatorCooperadoId: input.coordinatorCooperadoId ?? null,
         isSpecial: false,
       });
       return { id };
@@ -62,6 +64,7 @@ export const contractsRouter = router({
       status: z.enum(["ativo", "inativo"]).optional(),
       validityDate: z.string().optional(),
       cooperadoId: z.number().optional(),
+      coordinatorCooperadoId: z.number().nullable().optional(),
     }))
     .mutation(async ({ input, ctx }) => {
       requireAdminOrManager(ctx);
@@ -73,6 +76,7 @@ export const contractsRouter = router({
         ...(data.state && { state: normalizeText(data.state) }),
         // Garantir que validityDate seja null se não fornecido
         ...(data.validityDate !== undefined && { validityDate: data.validityDate || null }),
+        ...(data.coordinatorCooperadoId !== undefined && { coordinatorCooperadoId: data.coordinatorCooperadoId }),
       };
       await db.updateContract(id, normalizedData);
       return { success: true };

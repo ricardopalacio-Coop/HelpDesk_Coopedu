@@ -195,12 +195,19 @@ export async function initializeQrSession() {
   const persisted = await loadPersistedSession();
 
   try {
+    // O whatsapp-web.js depende de uma versão própria do Puppeteer e pode tentar usar um Chromium "embutido"
+    // (ex.: revision antiga) que nem sempre é baixado com pnpm. Para evitar isso, sempre apontamos para um
+    // executável válido: via env (`PUPPETEER_EXECUTABLE_PATH`) ou via `puppeteer.executablePath()` do Puppeteer do projeto.
+    const resolvedExecutablePath =
+      (process.env.PUPPETEER_EXECUTABLE_PATH ?? "").trim() || puppeteer.executablePath();
+
     qrClient = new Client({
       authStrategy: new LocalAuth({
         clientId: SESSION_NAME,
       }),
       puppeteer: {
         headless: (process.env.WHATSAPP_QR_HEADLESS ?? "true").toLowerCase() !== "false",
+        executablePath: resolvedExecutablePath,
         args: [
           "--no-sandbox",
           "--disable-setuid-sandbox",
@@ -278,8 +285,11 @@ export async function initializeQrSession() {
     lastError = (error as Error)?.message ?? "Erro ao inicializar QR";
     qrClient = null;
     await persistStatus({ status: qrStatus, lastError });
-      await releaseLock();
-    throw new Error("Erro ao inicializar integração QR. Verifique dependências do Chromium.");
+    await releaseLock();
+    // Em ambientes reais, o WhatsApp Web pode recarregar/navegar durante o init. Em vez de derrubar o boot,
+    // mantemos o status como erro (com mensagem real) e tentamos reconectar automaticamente.
+    await scheduleReconnect().catch(() => null);
+    return getQrStatus();
   }
 
   return getQrStatus();
