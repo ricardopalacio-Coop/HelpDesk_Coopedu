@@ -267,6 +267,22 @@ async function syncSupabaseUsersToDatabase() {
   if (!db) return;
 
   try {
+    // Carrega FKs válidas uma vez (evita estourar FK se o banco ainda não está seedado
+    // ou se o Supabase tiver IDs que não existem localmente).
+    const coerceMetaId = (value: unknown): number | null => {
+      if (value === null || value === undefined) return null;
+      const n = Number(value);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const departmentRows = await db.select({ id: departments.id }).from(departments);
+    const validDepartmentIds = new Set<number>(departmentRows.map((r) => r.id));
+    const profileTypeRows = await db.select({ id: userProfileTypes.id }).from(userProfileTypes);
+    const validProfileTypeIds = new Set<number>(profileTypeRows.map((r) => r.id));
+
+    const warnedMissingDepartmentIds = new Set<number>();
+    const warnedMissingProfileTypeIds = new Set<number>();
+
     const perPage = 100;
     let page = 1;
     // eslint-disable-next-line no-constant-condition
@@ -302,6 +318,34 @@ async function syncSupabaseUsersToDatabase() {
         const dbUser = await getUserByOpenId(supabaseUser.id);
         if (!dbUser) continue;
 
+        const rawDepartmentId = coerceMetaId(supabaseUser.user_metadata?.departmentId);
+        const rawProfileTypeId = coerceMetaId(supabaseUser.user_metadata?.profileTypeId);
+
+        const departmentId =
+          rawDepartmentId && validDepartmentIds.has(rawDepartmentId)
+            ? rawDepartmentId
+            : null;
+        const profileTypeId =
+          rawProfileTypeId && validProfileTypeIds.has(rawProfileTypeId)
+            ? rawProfileTypeId
+            : null;
+
+        if (rawDepartmentId && !validDepartmentIds.has(rawDepartmentId) && !warnedMissingDepartmentIds.has(rawDepartmentId)) {
+          warnedMissingDepartmentIds.add(rawDepartmentId);
+          logger.warn("[Users Sync] departmentId do Supabase não existe em departments (ignorando FK)", {
+            userOpenId: supabaseUser.id,
+            departmentId: rawDepartmentId,
+          });
+        }
+
+        if (rawProfileTypeId && !validProfileTypeIds.has(rawProfileTypeId) && !warnedMissingProfileTypeIds.has(rawProfileTypeId)) {
+          warnedMissingProfileTypeIds.add(rawProfileTypeId);
+          logger.warn("[Users Sync] profileTypeId do Supabase não existe em user_profile_types (ignorando FK)", {
+            userOpenId: supabaseUser.id,
+            profileTypeId: rawProfileTypeId,
+          });
+        }
+
         await ensureProfileRecord(dbUser.id, {
           fullName:
             supabaseUser.user_metadata?.fullName ??
@@ -310,12 +354,8 @@ async function syncSupabaseUsersToDatabase() {
           nickname: supabaseUser.user_metadata?.nickname,
           phone: supabaseUser.user_metadata?.phone,
           avatarUrl: supabaseUser.user_metadata?.avatarUrl,
-          departmentId: supabaseUser.user_metadata?.departmentId
-            ? Number(supabaseUser.user_metadata?.departmentId)
-            : null,
-          profileTypeId: supabaseUser.user_metadata?.profileTypeId
-            ? Number(supabaseUser.user_metadata?.profileTypeId)
-            : null,
+          departmentId,
+          profileTypeId,
         });
       }
 

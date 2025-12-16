@@ -1,0 +1,12 @@
+Atue como Engenheiro Sênior conforme @AI_RULES.md.
+
+Use mysql-production para entender o estado atual do banco.
+
+Se precisar validar algo visual, use browser-qa.
+
+Me faça e me responda tudo em português br
+
+Tarefa:
+
+
+SMALPDF PRO
