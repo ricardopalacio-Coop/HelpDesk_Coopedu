@@ -117,3 +117,7 @@ node_modules/
 
 .wwebjs_cache/
 .wwebjs_auth/
+
+# Large files
+*.zip
+V.zip
