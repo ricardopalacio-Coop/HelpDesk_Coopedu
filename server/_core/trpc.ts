@@ -35,12 +35,12 @@ export function hasRole(ctx: TrpcContext, roles: string[]): boolean {
 
 /** Verifica se é admin */
 export function isAdmin(ctx: TrpcContext): boolean {
-  return hasRole(ctx, ['admin']);
+  return hasRole(ctx, ['admin', 'SuperAdmin']);
 }
 
 /** Verifica se é admin ou gerente */
 export function isAdminOrManager(ctx: TrpcContext): boolean {
-  return hasRole(ctx, ['admin', 'gerente']);
+  return hasRole(ctx, ['admin', 'SuperAdmin', 'gerente']);
 }
 
 /** Lança erro se não for admin */
@@ -84,7 +84,7 @@ export const adminProcedure = baseProcedure.use(
 
     // Usar profileRole para verificação de permissão
     const effectiveRole = ctx.profileRole || ctx.user?.role;
-    if (!ctx.user || effectiveRole !== 'admin') {
+    if (!ctx.user || (effectiveRole !== 'admin' && effectiveRole !== 'SuperAdmin')) {
       throw new TRPCError({ code: "FORBIDDEN", message: NOT_ADMIN_ERR_MSG });
     }
 

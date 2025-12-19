@@ -39,7 +39,7 @@ const userFormSchema = z.object({
 
 const ensureAdmin = (profileRole: string | null | undefined, userRole: string | null | undefined) => {
   const effectiveRole = profileRole || userRole;
-  if (effectiveRole !== "admin") {
+  if (effectiveRole !== "admin" && effectiveRole !== "SuperAdmin") {
     throw new Error("Apenas administradores podem executar esta ação");
   }
 };

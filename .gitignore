@@ -121,3 +121,7 @@ node_modules/
 # Large files
 *.zip
 V.zip
+
+# 🔧 Arquivos temporários de correção (DELETAR APÓS USO)
+fix-admin-role.sql
+INSTRUCOES-FIX-ADMIN.md

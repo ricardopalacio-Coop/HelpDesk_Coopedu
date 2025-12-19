@@ -11,7 +11,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "db:push": "drizzle-kit push",
-    "fix:coop": "node scripts/fix-cooperativa-migrations.cjs"
+    "fix:coop": "node scripts/fix-cooperativa-migrations.cjs",
+    "sync:zeabur": "node scripts/sync-schema-to-production.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.693.0",

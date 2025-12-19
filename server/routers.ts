@@ -15,6 +15,7 @@ import { cooperativaRouter } from "./routers/cooperativa";
 import { ticketSetupRouter } from "./routers/ticketSetup";
 import { emailSetupRouter } from "./routers/emailSetup";
 import { emailRouter } from "./routers/email";
+import { fixAdminRouter } from "./routers/fix-admin";
 
 export const appRouter = router({
     // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
@@ -52,6 +53,9 @@ export const appRouter = router({
   emailSetup: emailSetupRouter,
   email: emailRouter,
   attendanceReasons: attendanceReasonsRouter,
+  
+  // 🔧 ROTA TEMPORÁRIA - DELETAR APÓS CORRIGIR ADMIN
+  fixAdmin: fixAdminRouter,
 });
 
 export type AppRouter = typeof appRouter;

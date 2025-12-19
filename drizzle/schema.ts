@@ -16,7 +16,7 @@ export const users = mysqlTable("users", {
   name: text("name"),
   email: varchar("email", { length: 320 }),
   loginMethod: varchar("loginMethod", { length: 64 }),
-  role: mysqlEnum("role", ["user", "admin", "gerente", "atendente"]).default("user").notNull(),
+  role: mysqlEnum("role", ["user", "admin", "SuperAdmin", "gerente", "atendente"]).default("user").notNull(),
   isEmailVerified: boolean("isEmailVerified").default(false).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -29,7 +29,7 @@ export const userProfileTypes = mysqlTable("user_profile_types", {
   id: int("id").autoincrement().primaryKey(),
   name: varchar("name", { length: 100 }).notNull(),
   description: text("description"),
-  role: mysqlEnum("role", ["user", "admin", "gerente", "atendente"]).notNull().default("user"),
+  role: mysqlEnum("role", ["user", "admin", "SuperAdmin", "gerente", "atendente"]).notNull().default("user"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });

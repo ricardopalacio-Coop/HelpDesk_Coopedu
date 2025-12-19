@@ -85,6 +85,8 @@ export async function getDb() {
       _db = drizzle(process.env.DATABASE_URL);
       await syncSupabaseUsersToDatabase();
       await ensureTicketStatusesSeeded();
+      await ensureSuperAdminProfileType();
+      await promoteSuperAdminUser();
     } catch (error) {
       logger.warn("[Database] Failed to connect", { error: (error as Error)?.message });
       _db = null;
@@ -405,7 +407,7 @@ type UserInput = {
 };
 
 const DEFAULT_PAGE_SIZE = 10;
-const ALLOWED_ROLES: InsertUser["role"][] = ["admin", "gerente", "atendente", "user"];
+const ALLOWED_ROLES: InsertUser["role"][] = ["admin", "SuperAdmin", "gerente", "atendente", "user"];
 const DEFAULT_LIST_PAGE_SIZE = 50;
 const MAX_LIST_PAGE_SIZE = 200;
 const IMPORT_FAILURE_THRESHOLD = 0.05; // 5% de falhas aborta e faz rollback
@@ -2733,5 +2735,84 @@ export async function ensureTicketStatusesSeeded() {
     }
   } catch (error) {
     logger.error("[Database] Failed to seed ticket statuses", { error });
+  }
+}
+
+/**
+ * Garante que o profile type SuperAdmin existe
+ */
+async function ensureSuperAdminProfileType(): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+
+  try {
+    const existing = await db
+      .select()
+      .from(userProfileTypes)
+      .where(eq(userProfileTypes.role, "SuperAdmin"))
+      .limit(1);
+
+    if (existing.length === 0) {
+      await db.insert(userProfileTypes).values({
+        name: "Super Administrador",
+        description: "Perfil com acesso total e irrestrito ao sistema",
+        role: "SuperAdmin",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      logger.info("✅ Profile type SuperAdmin criado com sucesso");
+    }
+  } catch (error) {
+    logger.warn("⚠️ Erro ao criar profile type SuperAdmin:", error);
+  }
+}
+
+/**
+ * Promove usuário para SuperAdmin automaticamente
+ */
+async function promoteSuperAdminUser(): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+
+  const SUPERADMIN_EMAIL = "ricardo.palacio@coopedu.com.br";
+
+  try {
+    // 1. Buscar usuário
+    const user = await getUserByEmail(SUPERADMIN_EMAIL);
+    if (!user) {
+      logger.warn(`⚠️ Usuário ${SUPERADMIN_EMAIL} não encontrado para promoção`);
+      return;
+    }
+
+    // 2. Buscar profile type SuperAdmin
+    const [superAdminProfileType] = await db
+      .select()
+      .from(userProfileTypes)
+      .where(eq(userProfileTypes.role, "SuperAdmin"))
+      .limit(1);
+
+    if (!superAdminProfileType) {
+      logger.warn("⚠️ Profile type SuperAdmin não encontrado");
+      return;
+    }
+
+    // 3. Atualizar role do usuário
+    await db
+      .update(users)
+      .set({ role: "SuperAdmin", updatedAt: new Date() })
+      .where(eq(users.id, user.id));
+
+    // 4. Atualizar profile do usuário
+    await db
+      .update(profiles)
+      .set({ 
+        profileTypeId: superAdminProfileType.id,
+        updatedAt: new Date() 
+      })
+      .where(eq(profiles.userId, user.id));
+
+    logger.info(`✅ Usuário ${SUPERADMIN_EMAIL} promovido para SuperAdmin com sucesso`);
+  } catch (error) {
+    logger.warn(`⚠️ Erro ao promover usuário para SuperAdmin:`, error);
   }
 }

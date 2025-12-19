@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
+import { WhatsAppPanel } from "@/components/WhatsAppPanel";
 import {
   MessageSquare,
   List,
@@ -103,6 +104,7 @@ export default function Tickets() {
   const [elapsed, setElapsed] = useState<string>("-");
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reasonSearch, setReasonSearch] = useState("");
+  const [isWhatsAppPanelOpen, setIsWhatsAppPanelOpen] = useState(false);
 
   const utils = trpc.useContext();
   const hardDeleteMany = trpc.tickets.hardDeleteMany.useMutation({
@@ -238,6 +240,13 @@ export default function Tickets() {
             </button>
             <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Kanban de Atendimento">
               <Kanban size={20} />
+            </button>
+            <button 
+              className="p-2 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors" 
+              title="WhatsApp"
+              onClick={() => setIsWhatsAppPanelOpen(true)}
+            >
+              <MessageCircle size={20} />
             </button>
           </div>
           <div className="mt-auto flex flex-col gap-4">
@@ -966,6 +975,17 @@ export default function Tickets() {
           </div>
         )}
       </div>
+
+      {/* Painel WhatsApp Embarcado */}
+      <WhatsAppPanel
+        isOpen={isWhatsAppPanelOpen}
+        onClose={() => setIsWhatsAppPanelOpen(false)}
+        ticketId={selectedTicket?.id}
+        cooperadoName={selectedTicket?.cooperadoName}
+        cooperadoId={selectedTicket?.cooperadoId}
+        contractName={selectedTicket?.contractName}
+        ticketDescription={selectedTicket?.description}
+      />
     </Layout>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { Layout } from "@/components/Layout";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { trpc } from "@/lib/trpc";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,12 @@ import {
   Minimize2,
   Menu,
   Timer,
-  X
+  X,
+  User,
+  History,
+  LayoutDashboard,
+  UserPlus,
+  UserX
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -402,6 +408,32 @@ export default function WhatsAppChat() {
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
+  // Forçar tema claro ao montar componente
+  useEffect(() => {
+    // Salvar tema atual
+    const currentTheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    const previousTheme = sessionStorage.getItem('previousTheme');
+    
+    // Se já salvamos o tema, não sobrescrever
+    if (!previousTheme) {
+      sessionStorage.setItem('previousTheme', currentTheme);
+    }
+    
+    // Forçar tema claro
+    document.documentElement.classList.remove('dark');
+    
+    // Cleanup: restaurar tema anterior ao desmontar
+    return () => {
+      const savedTheme = sessionStorage.getItem('previousTheme');
+      if (savedTheme === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      sessionStorage.removeItem('previousTheme');
+    };
+  }, []);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messagesQuery.data, selectedConversation]);
@@ -563,8 +595,8 @@ export default function WhatsAppChat() {
             </div>
           </div>
 
-          {/* Chat Area */}
-          <div className={`flex-1 flex flex-col relative bg-[#0b1221]/50 ${!isSidebarOpen ? 'w-full' : ''}`}>
+          {/* Chat Area + Painel Lateral */}
+          <div className={`flex-1 flex relative bg-[#0b1221]/50 ${!isSidebarOpen ? 'w-full' : ''}`}>
             {/* Background Details */}
             <div className="absolute inset-0 z-0">
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[80%] h-[80%] bg-emerald-500/5 rounded-full blur-[100px]"></div>
@@ -572,150 +604,256 @@ export default function WhatsAppChat() {
             </div>
 
             {selectedConversation ? (
-              <>
-                {/* Header */}
-                <div className="h-16 px-6 flex items-center justify-between border-b border-white/5 bg-white/[0.02] backdrop-blur-md z-20">
-                  <div className="flex items-center gap-4">
-                    <button className="md:hidden text-slate-400 hover:text-white" onClick={() => setIsSidebarOpen(true)}>
-                      <Menu size={20} />
-                    </button>
+              <div className="flex-1 flex gap-4 z-10 overflow-hidden">
+                {/* Área de Chat - 70% */}
+                <div className="flex-1 flex flex-col">
+                  {/* Header */}
+                  <div className="h-16 px-6 flex items-center justify-between border-b border-white/5 bg-white/[0.02] backdrop-blur-md z-20">
+                    <div className="flex items-center gap-4">
+                      <button className="md:hidden text-slate-400 hover:text-white" onClick={() => setIsSidebarOpen(true)}>
+                        <Menu size={20} />
+                      </button>
+                      <div className="flex items-center gap-3">
+                        <div className="relative">
+                          <div className="w-9 h-9 rounded-full flex items-center justify-center bg-gradient-to-br from-emerald-500 to-cyan-500 text-white font-bold text-sm ring-2 ring-white/10">
+                            {selectedConversation.title.charAt(0).toUpperCase()}
+                          </div>
+                        </div>
+                        <div>
+                          <h2 className="text-sm font-bold text-white leading-tight flex items-center gap-2">
+                            {selectedConversation.title}
+                            <span className="text-[10px] font-normal text-slate-400 bg-white/5 px-1.5 py-0.5 rounded border border-white/10">{selectedConversation.ticketLine || "WA"}</span>
+                          </h2>
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-2">
+                              <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(selectedConversation.status).split(' ')[0]}`}></div>
+                              <span className="text-[10px] text-slate-400 uppercase tracking-wide">{getStatusLabel(selectedConversation.status)}</span>
+                            </div>
+                            <span className="text-[10px] text-slate-300">
+                              {selectedConversation.contractName || "Contrato não informado"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="flex items-center gap-3">
-                      <div className="relative">
-                        <div className="w-9 h-9 rounded-full flex items-center justify-center bg-gradient-to-br from-emerald-500 to-cyan-500 text-white font-bold text-sm ring-2 ring-white/10">
-                          {selectedConversation.title.charAt(0).toUpperCase()}
+                      <button className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-300 bg-white/5 hover:bg-white/10 rounded-lg transition-colors border border-white/10">
+                        <LayoutDashboard size={16} />
+                        <span className="hidden sm:inline">Modo Dashboard</span>
+                      </button>
+                      <div className="hidden md:flex bg-white/5 rounded-full p-1 border border-white/5">
+                        <button onClick={() => setShowTransferModal(true)} className="w-8 h-8 rounded-full flex items-center justify-center text-amber-500 hover:bg-amber-500/20 transition-all" title="Transferir">
+                          <ArrowRightLeft size={16} />
+                        </button>
+                        <button onClick={() => closeTicketMutation.mutate({ ticketId: selectedConversation.id })} className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-500/20 transition-all" title="Fechar">
+                          <CheckCheck size={16} />
+                        </button>
+                      </div>
+                      <div className="w-px h-6 bg-white/10"></div>
+                      <button onClick={toggleFullscreen} className="p-2 text-slate-400 hover:text-white transition-colors" title="Tela Cheia">
+                        {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Messages */}
+                  <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 custom-scrollbar scroll-smooth">
+                    <div className="flex justify-center">
+                      <span className="text-[10px] font-bold text-slate-600 bg-[#0f172a] px-3 py-1 rounded-full border border-white/5">HOJE</span>
+                    </div>
+                    
+                    {msgs.map((msg: any) => (
+                      <div key={msg.id} className={`flex w-full ${msg.senderType === 'atendente' || msg.senderType === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-4 duration-500`}>
+                        <div className="max-w-[80%] md:max-w-[60%] relative group">
+                          <div className={`px-5 py-3 rounded-2xl shadow-lg backdrop-blur-sm border ${
+                            msg.senderType === 'atendente' || msg.senderType === 'user'
+                            ? 'bg-gradient-to-br from-emerald-600 to-emerald-800 text-white rounded-tr-sm border-emerald-500/30' 
+                            : 'bg-[#1e293b]/80 text-slate-200 rounded-tl-sm border-white/5'
+                          }`}>
+                            <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{msg.message}</p>
+                          </div>
+                          <div className={`flex items-center gap-1 mt-1 opacity-60 text-[10px] font-medium ${msg.senderType === 'atendente' || msg.senderType === 'user' ? 'justify-end text-emerald-300' : 'justify-start text-slate-500'}`}>
+                            {renderTime(msg.createdAt as string)} {(msg.senderType === 'atendente' || msg.senderType === 'user') && <CheckCheck size={12} />}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  {/* Footer */}
+                  <div className="p-4 z-20">
+                    <div className="max-w-4xl mx-auto flex flex-col gap-3">
+                      {/* Actions Dock */}
+                      <div className="flex justify-center gap-3">
+                        {[
+                          {id: 'declaracao', icon: FileText, label: 'Declaração', color: 'text-blue-400'},
+                          {id: 'demonstrativo', icon: DollarSign, label: 'Pagamento', color: 'text-green-400'},
+                          {id: 'respostas', icon: Zap, label: 'Rápidas', color: 'text-amber-400'},
+                          {id: 'dados', icon: CreditCard, label: 'Dados Banc.', color: 'text-purple-400'},
+                        ].map((action) => (
+                          <button 
+                            key={action.id}
+                            onClick={() => handleQuickAction(action.id)}
+                            className="group relative flex items-center justify-center w-10 h-10 rounded-xl bg-[#1e293b]/80 border border-white/5 hover:bg-white/10 hover:-translate-y-1 transition-all shadow-lg hover:shadow-emerald-500/10"
+                          >
+                            <action.icon size={18} className={`${action.color} transition-transform group-hover:scale-110`} />
+                            <span className="absolute -top-8 bg-[#0f172a] text-white text-[9px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-white/10 shadow-xl">
+                              {action.label}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Input Capsule */}
+                      <form onSubmit={(e) => { e.preventDefault(); handleSendMessage(); }} className="relative flex items-end gap-2 bg-[#1e293b]/90 backdrop-blur-xl p-1.5 rounded-[24px] border border-white/10 shadow-2xl ring-1 ring-white/5 focus-within:ring-emerald-500/50 transition-all duration-300">
+                        <div className="flex items-center gap-0.5 px-1 pb-1.5">
+                          <button type="button" className="p-2 rounded-full text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition-colors">
+                            <Smile size={20}/>
+                          </button>
+                          <div>
+                            <input
+                              id="file-upload-wa"
+                              type="file"
+                              accept="image/*,application/pdf,audio/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  handleUploadFile(file);
+                                  e.target.value = "";
+                                }
+                              }}
+                            />
+                            <button type="button" onClick={() => document.getElementById("file-upload-wa")?.click()} className="p-2 rounded-full text-slate-400 hover:text-blue-400 hover:bg-white/5 transition-colors">
+                              <Paperclip size={20}/>
+                            </button>
+                          </div>
+                        </div>
+                        <textarea 
+                          rows={1}
+                          value={message}
+                          onChange={(e) => setMessage(e.target.value)}
+                          placeholder="Digite sua mensagem..."
+                          className="flex-1 bg-transparent border-none focus:ring-0 text-sm text-slate-200 placeholder-slate-500 py-3 px-2 resize-none max-h-32 custom-scrollbar"
+                          onKeyDown={(e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); }}}
+                        />
+                        <div className="flex items-center gap-1 pb-1.5 pr-1.5">
+                          <button type="button" onClick={handleToggleRecording} className={cn("p-2 rounded-full transition-colors", isRecording ? "text-red-500 hover:bg-red-500/20" : "text-slate-400 hover:text-rose-400 hover:bg-white/5")}>
+                            {isRecording ? <Square size={20}/> : <Mic size={20}/>}
+                          </button>
+                          <button type="submit" className="p-3 rounded-full bg-emerald-500 text-[#090e17] hover:bg-emerald-400 shadow-lg shadow-emerald-500/20 hover:scale-105 transition-all">
+                            <Send size={18} strokeWidth={2.5} />
+                          </button>
+                        </div>
+                      </form>
+                      <div className="text-center">
+                        <span className="text-[9px] font-mono text-slate-600 uppercase tracking-widest opacity-50">Secure Connection &bull; End-to-End Encrypted</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Painel Lateral Direito - 30% */}
+                <div className="hidden xl:flex w-[380px] flex-col gap-4 p-4 border-l border-white/5">
+                  {/* Card Cooperado / Contrato */}
+                  <Card className="bg-[#131b2e]/60 border-white/10 shadow-xl">
+                    <CardHeader className="pb-3 border-b border-white/5">
+                      <CardTitle className="text-sm text-white flex items-center gap-2">
+                        <User size={16} className="text-emerald-400" /> Cooperado / Contrato
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-4 space-y-4">
+                      <div>
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <label className="text-xs font-semibold text-slate-400 uppercase">Cooperado</label>
+                            <p className="text-sm text-white font-medium">
+                              {selectedConversation?.cooperadoName || "Não Cooperado"}
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              {selectedConversation?.cooperadoId
+                                ? selectedConversation.contractName || "Contrato não informado"
+                                : "Não Cooperado"}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <label className="text-xs font-semibold text-slate-400 uppercase">Coordenador</label>
+                            <p className="text-xs text-slate-300">Não informado</p>
+                          </div>
                         </div>
                       </div>
                       <div>
-                        <h2 className="text-sm font-bold text-white leading-tight flex items-center gap-2">
-                          {selectedConversation.title}
-                          <span className="text-[10px] font-normal text-slate-400 bg-white/5 px-1.5 py-0.5 rounded border border-white/10">{selectedConversation.ticketLine || "WA"}</span>
-                        </h2>
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-2">
-                            <div className={`w-1.5 h-1.5 rounded-full ${getStatusColor(selectedConversation.status).split(' ')[0]}`}></div>
-                            <span className="text-[10px] text-slate-400 uppercase tracking-wide">{getStatusLabel(selectedConversation.status)}</span>
-                          </div>
-                          <span className="text-[10px] text-slate-300">
-                            {selectedConversation.contractName || "Contrato não informado"}
+                        <label className="text-xs font-semibold text-slate-400 uppercase">Contrato/Origem</label>
+                        <div className="flex items-center text-sm text-white mt-0.5">
+                          <span>{selectedConversation?.description || "Contrato não informado"}</span>
+                          <span className="mx-1">-</span>
+                          <span className="px-2 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            WhatsApp
                           </span>
                         </div>
+                        {selectedConversation?.phoneLine && (
+                          <p className="text-xs text-slate-400 mt-1">{selectedConversation.phoneLine}</p>
+                        )}
                       </div>
-                    </div>
-                  </div>
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        <Button className="col-span-2 px-3 py-2 text-xs font-medium text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg transition-colors">
+                          Ver Cooperados
+                        </Button>
+                        <Button className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium border rounded-lg transition-colors bg-white/5 text-blue-300 border-blue-500/30 hover:bg-blue-500/10">
+                          <UserPlus size={14} /> Mesclar
+                        </Button>
+                        <Button className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium border rounded-lg transition-colors bg-white/5 text-slate-300 border-white/10 hover:bg-white/10">
+                          <UserX size={14} /> Não Coop.
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
 
-                  <div className="flex items-center gap-3">
-                    <div className="hidden md:flex bg-white/5 rounded-full p-1 border border-white/5">
-                      <button onClick={() => setShowTransferModal(true)} className="w-8 h-8 rounded-full flex items-center justify-center text-amber-500 hover:bg-amber-500/20 transition-all" title="Transferir">
-                        <ArrowRightLeft size={16} />
-                      </button>
-                      <button onClick={() => closeTicketMutation.mutate({ ticketId: selectedConversation.id })} className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-500 hover:bg-emerald-500/20 transition-all" title="Fechar">
-                        <CheckCheck size={16} />
-                      </button>
-                    </div>
-                    <div className="w-px h-6 bg-white/10"></div>
-                    <button onClick={toggleFullscreen} className="p-2 text-slate-400 hover:text-white transition-colors" title="Tela Cheia">
-                      {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-                    </button>
-                  </div>
+                  {/* Card Histórico */}
+                  <Card className="flex-1 bg-[#131b2e]/60 border-white/10 shadow-xl overflow-hidden flex flex-col">
+                    <CardHeader className="pb-3 border-b border-white/5">
+                      <CardTitle className="text-sm text-white flex items-center gap-2">
+                        <History size={16} className="text-slate-400" /> Histórico
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex-1 overflow-y-auto p-0 custom-scrollbar">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-white/5 sticky top-0">
+                          <tr>
+                            <th className="px-4 py-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Ticket / Data</th>
+                            <th className="px-4 py-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Motivo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                          {msgs.slice(0, 5).map((msg: any, idx: number) => (
+                            <tr key={msg.id} className="hover:bg-white/5 cursor-pointer transition-colors group">
+                              <td className="px-4 py-2">
+                                <div className="font-bold text-xs text-emerald-400">#{selectedConversation.protocol || selectedConversation.id}</div>
+                                <div className="text-[10px] text-slate-500">{renderTime(msg.createdAt)}</div>
+                              </td>
+                              <td className="px-4 py-2">
+                                <div className="text-xs font-medium text-slate-300 line-clamp-1">{msg.message.slice(0, 40)}...</div>
+                                <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                                  <User size={10} /> {msg.senderType === 'atendente' ? 'Atendente' : 'Cooperado'}
+                                </div>
+                          </td>
+                            </tr>
+                          ))}
+                          {msgs.length === 0 && (
+                            <tr>
+                              <td colSpan={2} className="px-4 py-8 text-center text-xs text-slate-400 italic">
+                                Nenhum histórico encontrado.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </CardContent>
+                  </Card>
                 </div>
-
-                {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 z-10 custom-scrollbar scroll-smooth">
-                  <div className="flex justify-center">
-                    <span className="text-[10px] font-bold text-slate-600 bg-[#0f172a] px-3 py-1 rounded-full border border-white/5">HOJE</span>
-                  </div>
-                  
-                  {msgs.map((msg: any) => (
-                    <div key={msg.id} className={`flex w-full ${msg.senderType === 'atendente' || msg.senderType === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-4 duration-500`}>
-                      <div className="max-w-[80%] md:max-w-[60%] relative group">
-                        <div className={`px-5 py-3 rounded-2xl shadow-lg backdrop-blur-sm border ${
-                          msg.senderType === 'atendente' || msg.senderType === 'user'
-                          ? 'bg-gradient-to-br from-emerald-600 to-emerald-800 text-white rounded-tr-sm border-emerald-500/30' 
-                          : 'bg-[#1e293b]/80 text-slate-200 rounded-tl-sm border-white/5'
-                        }`}>
-                          <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{msg.message}</p>
-                        </div>
-                        <div className={`flex items-center gap-1 mt-1 opacity-60 text-[10px] font-medium ${msg.senderType === 'atendente' || msg.senderType === 'user' ? 'justify-end text-emerald-300' : 'justify-start text-slate-500'}`}>
-                          {renderTime(msg.createdAt as string)} {(msg.senderType === 'atendente' || msg.senderType === 'user') && <CheckCheck size={12} />}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  <div ref={chatEndRef} />
-                </div>
-
-                {/* Footer */}
-                <div className="p-4 z-20">
-                  <div className="max-w-4xl mx-auto flex flex-col gap-3">
-                    {/* Actions Dock */}
-                    <div className="flex justify-center gap-3">
-                      {[
-                        {id: 'declaracao', icon: FileText, label: 'Declaração', color: 'text-blue-400'},
-                        {id: 'demonstrativo', icon: DollarSign, label: 'Pagamento', color: 'text-green-400'},
-                        {id: 'respostas', icon: Zap, label: 'Rápidas', color: 'text-amber-400'},
-                        {id: 'dados', icon: CreditCard, label: 'Dados Banc.', color: 'text-purple-400'},
-                      ].map((action) => (
-                        <button 
-                          key={action.id}
-                          onClick={() => handleQuickAction(action.id)}
-                          className="group relative flex items-center justify-center w-10 h-10 rounded-xl bg-[#1e293b]/80 border border-white/5 hover:bg-white/10 hover:-translate-y-1 transition-all shadow-lg hover:shadow-emerald-500/10"
-                        >
-                          <action.icon size={18} className={`${action.color} transition-transform group-hover:scale-110`} />
-                          <span className="absolute -top-8 bg-[#0f172a] text-white text-[9px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-white/10 shadow-xl">
-                            {action.label}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Input Capsule */}
-                    <form onSubmit={(e) => { e.preventDefault(); handleSendMessage(); }} className="relative flex items-end gap-2 bg-[#1e293b]/90 backdrop-blur-xl p-1.5 rounded-[24px] border border-white/10 shadow-2xl ring-1 ring-white/5 focus-within:ring-emerald-500/50 transition-all duration-300">
-                      <div className="flex items-center gap-0.5 px-1 pb-1.5">
-                        <button type="button" className="p-2 rounded-full text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition-colors">
-                          <Smile size={20}/>
-                        </button>
-                        <div>
-                          <input
-                            id="file-upload-wa"
-                            type="file"
-                            accept="image/*,application/pdf,audio/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                handleUploadFile(file);
-                                e.target.value = "";
-                              }
-                            }}
-                          />
-                          <button type="button" onClick={() => document.getElementById("file-upload-wa")?.click()} className="p-2 rounded-full text-slate-400 hover:text-blue-400 hover:bg-white/5 transition-colors">
-                            <Paperclip size={20}/>
-                          </button>
-                        </div>
-                      </div>
-                      <textarea 
-                        rows={1}
-                        value={message}
-                        onChange={(e) => setMessage(e.target.value)}
-                        placeholder="Digite sua mensagem..."
-                        className="flex-1 bg-transparent border-none focus:ring-0 text-sm text-slate-200 placeholder-slate-500 py-3 px-2 resize-none max-h-32 custom-scrollbar"
-                        onKeyDown={(e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); }}}
-                      />
-                      <div className="flex items-center gap-1 pb-1.5 pr-1.5">
-                        <button type="button" onClick={handleToggleRecording} className={cn("p-2 rounded-full transition-colors", isRecording ? "text-red-500 hover:bg-red-500/20" : "text-slate-400 hover:text-rose-400 hover:bg-white/5")}>
-                          {isRecording ? <Square size={20}/> : <Mic size={20}/>}
-                        </button>
-                        <button type="submit" className="p-3 rounded-full bg-emerald-500 text-[#090e17] hover:bg-emerald-400 shadow-lg shadow-emerald-500/20 hover:scale-105 transition-all">
-                          <Send size={18} strokeWidth={2.5} />
-                        </button>
-                      </div>
-                    </form>
-                    <div className="text-center">
-                      <span className="text-[9px] font-mono text-slate-600 uppercase tracking-widest opacity-50">Secure Connection &bull; End-to-End Encrypted</span>
-                    </div>
-                  </div>
-                </div>
-              </>
+              </div>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-10 z-10">
                 <div className="relative group">

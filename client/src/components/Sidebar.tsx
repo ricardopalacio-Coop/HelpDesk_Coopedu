@@ -53,37 +53,37 @@ const navigation: NavItem[] = [
     name: "WhatsApp",
     href: "/whatsapp-chat",
     icon: MessageSquare,
-    roles: ["admin", "gerente", "atendente"],
+    roles: ["admin", "SuperAdmin", "gerente", "atendente"],
   },
   {
     name: "Cooperados",
     href: "/cooperados",
     icon: Users,
-    roles: ["admin", "gerente"],
+    roles: ["admin", "SuperAdmin", "gerente"],
   },
   {
     name: "Contratos",
     href: "/contratos",
     icon: FileText,
-    roles: ["admin", "gerente"],
+    roles: ["admin", "SuperAdmin", "gerente"],
   },
   {
     name: "Departamentos",
     href: "/departamentos",
     icon: Building2,
-    roles: ["admin"],
+    roles: ["admin", "SuperAdmin"],
   },
   {
     name: "Relatórios",
     href: "/relatorios",
     icon: BarChart3,
-    roles: ["admin", "gerente"],
+    roles: ["admin", "SuperAdmin", "gerente"],
     inDevelopment: true,
   },
   {
     name: "Configurações",
     icon: Settings,
-    roles: ["admin"],
+    roles: ["admin", "SuperAdmin"],
     submenu: [
       {
         name: "Cadastros",
@@ -191,7 +191,7 @@ export default function Sidebar() {
     user?.email ||
     "Usuário";
   const displayInitial = displayName.charAt(0).toUpperCase() || "U";
-  const allowedRoles = ["admin", "gerente", "atendente", "user"];
+  const allowedRoles = ["admin", "SuperAdmin", "gerente", "atendente", "user"];
   const pickRole = (...roles: (string | undefined)[]) => {
     for (const r of roles) {
       if (r && allowedRoles.includes(r)) return r;

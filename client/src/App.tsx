@@ -26,6 +26,7 @@ import SettingsSetupTickets from "@/pages/settings/SetupTickets";
 import SettingsSetupEmails from "@/pages/settings/SetupEmails";
 import ValidarAcesso from "@/pages/ValidarAcesso";
 import NotFound from "@/pages/NotFound";
+import FixAdmin from "@/pages/FixAdmin";
 
 interface RouteDefinition {
   path: string;
@@ -36,6 +37,8 @@ const publicRoutes: RouteDefinition[] = [
   { path: "/auth", component: Login },
   { path: "/login", component: Login },
   { path: "/validar-acesso", component: ValidarAcesso },
+  // 🔧 ROTA TEMPORÁRIA - DELETAR APÓS CORRIGIR ADMIN
+  { path: "/fix-admin", component: FixAdmin },
 ];
 
 const protectedRoutes: RouteDefinition[] = [
