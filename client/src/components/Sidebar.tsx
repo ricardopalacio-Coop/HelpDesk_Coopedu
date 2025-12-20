@@ -40,13 +40,13 @@ const navigation: NavItem[] = [
     name: "Dashboard",
     href: "/",
     icon: LayoutDashboard,
-    roles: ["admin", "gerente", "atendente"],
+    roles: ["admin", "SuperAdmin", "gerente", "atendente"],
   },
   {
     name: "Tickets",
     href: "/tickets",
     icon: Ticket,
-    roles: ["admin", "gerente", "atendente"],
+    roles: ["admin", "SuperAdmin", "gerente", "atendente"],
     inDevelopment: true,
   },
   {
