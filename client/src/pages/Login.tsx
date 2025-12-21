@@ -80,10 +80,15 @@ const Login = () => {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${window.location.origin}/reset-password`,
         });
-        if (error) throw error;
+        
+        if (error) {
+          console.error("Erro Supabase Auth (Reset Password):", error);
+          throw error;
+        }
+
         toast({
-          title: "Recuperação enviada",
-          description: "Verifique sua caixa de entrada.",
+          title: "E-mail enviado",
+          description: "Se o e-mail existir, enviamos um link para redefinir sua senha. Verifique também sua caixa de spam.",
         });
         setIsSuccess(true);
         return;
@@ -147,9 +152,10 @@ const Login = () => {
           variant: "destructive",
         });
       } else {
+        const errorMsg = (error as any)?.message || "Ocorreu um erro inesperado. Tente novamente.";
         toast({
           title: "Erro",
-          description: "Ocorreu um erro inesperado. Tente novamente.",
+          description: errorMsg,
           variant: "destructive",
         });
       }
@@ -344,7 +350,7 @@ const Login = () => {
 
               {mode !== "forgot" && (
                 <div className="space-y-2">
-                  <div className="flex justify-between ml-1">
+                  <div className="flex justify-between items-center ml-1">
                     <label className="text-xs uppercase font-bold text-blue-400 tracking-wider">Senha</label>
                   </div>
                   <div className="relative group/input">
@@ -367,6 +373,17 @@ const Login = () => {
                       {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                     </button>
                   </div>
+                  {mode === "login" && (
+                    <div className="flex justify-end pr-1">
+                      <button
+                        type="button"
+                        onClick={() => switchMode("forgot")}
+                        className="text-[10px] uppercase font-bold text-blue-400/70 hover:text-blue-400 tracking-wider transition-colors"
+                      >
+                        Esqueceu sua senha?
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -410,7 +427,9 @@ const Login = () => {
                         className="flex items-center space-x-2"
                       >
                         <Loader2 className="w-6 h-6 animate-spin" />
-                        <span>Autenticando...</span>
+                        <span>
+                          {mode === "forgot" ? "Enviando..." : "Autenticando..."}
+                        </span>
                       </motion.div>
                     ) : isSuccess ? (
                       <motion.div

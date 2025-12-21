@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS user_profile_types (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
   description TEXT,
-  role ENUM('user', 'admin', 'gerente', 'atendente') NOT NULL DEFAULT 'user',
+  role ENUM('user','admin','SuperAdmin','gerente','atendente') NOT NULL DEFAULT 'user',
   createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updatedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -25,6 +25,7 @@ import SettingsSetupWhatsApp from "@/pages/settings/SetupWhatsApp";
 import SettingsSetupTickets from "@/pages/settings/SetupTickets";
 import SettingsSetupEmails from "@/pages/settings/SetupEmails";
 import ValidarAcesso from "@/pages/ValidarAcesso";
+import ResetPassword from "@/pages/ResetPassword";
 import NotFound from "@/pages/NotFound";
 import FixAdmin from "@/pages/FixAdmin";
 
@@ -39,6 +40,7 @@ const publicRoutes: RouteDefinition[] = [
   { path: "/validar-acesso", component: ValidarAcesso },
   // 🔧 ROTA TEMPORÁRIA - DELETAR APÓS CORRIGIR ADMIN
   { path: "/fix-admin", component: FixAdmin },
+  { path: "/reset-password", component: ResetPassword },
 ];
 
 const protectedRoutes: RouteDefinition[] = [

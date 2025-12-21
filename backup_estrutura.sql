@@ -522,7 +522,7 @@ CREATE TABLE IF NOT EXISTS `user_profile_types` (
   `id` int NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
   `description` text,
-  `role` enum('user','admin','gerente','atendente') NOT NULL DEFAULT 'user',
+  `role` enum('user','admin','SuperAdmin','gerente','atendente') NOT NULL DEFAULT 'user',
   `createdAt` timestamp NOT NULL DEFAULT (now()),
   `updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
@@ -538,7 +538,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `name` text,
   `email` varchar(320) DEFAULT NULL,
   `loginMethod` varchar(64) DEFAULT NULL,
-  `role` enum('user','admin','gerente','atendente') NOT NULL DEFAULT 'user',
+  `role` enum('user','admin','SuperAdmin','gerente','atendente') NOT NULL DEFAULT 'user',
   `createdAt` timestamp NOT NULL DEFAULT (now()),
   `updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
   `lastSignedIn` timestamp NOT NULL DEFAULT (now()),
