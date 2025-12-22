@@ -1,6 +1,6 @@
 import { ReactNode, useEffect } from "react";
 import Sidebar from "./Sidebar";
-import { useSupabaseAuth } from "@/_core/hooks/useSupabaseAuth";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { Loader2 } from "lucide-react";
 import { useLocation } from "wouter";
 
@@ -9,14 +9,8 @@ interface LayoutProps {
 }
 
 export function Layout({ children }: LayoutProps) {
-  const { user, loading } = useSupabaseAuth();
+  const { user, loading } = useAuth();
   const [, setLocation] = useLocation();
-
-  useEffect(() => {
-    if (!loading && !user) {
-      setLocation("/auth");
-    }
-  }, [loading, user, setLocation]);
 
   if (loading) {
     return (

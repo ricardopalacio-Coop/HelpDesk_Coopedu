@@ -22,7 +22,7 @@ import {
   Plug,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useSupabaseAuth } from "@/_core/hooks/useSupabaseAuth";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 
@@ -178,8 +178,8 @@ function useSidebarContext() {
 
 export default function Sidebar() {
   const [location] = useLocation();
-  const { user, logout, loading } = useSupabaseAuth();
-  const { data: backendUser } = trpc.auth.me.useQuery(undefined, { refetchOnWindowFocus: false });
+  const { user, supabaseUser, logout, loading } = useAuth();
+  const backendUser = user;
 
   const [expanded, setExpanded] = useState(true);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
@@ -187,8 +187,8 @@ export default function Sidebar() {
 
   const displayName =
     backendUser?.fullName?.trim() ||
-    ((user?.user_metadata?.name as string | undefined)?.trim() ?? "") ||
-    user?.email ||
+    ((supabaseUser?.user_metadata?.name as string | undefined)?.trim() ?? "") ||
+    supabaseUser?.email ||
     "Usuário";
   const displayInitial = displayName.charAt(0).toUpperCase() || "U";
   const allowedRoles = ["admin", "SuperAdmin", "gerente", "atendente", "user"];
@@ -202,8 +202,8 @@ export default function Sidebar() {
   const effectiveRole = pickRole(
     backendUser?.profileRole,
     backendRole,
-    user?.user_metadata?.role as string | undefined,
-    user?.role !== "authenticated" ? (user?.role as string | undefined) : undefined
+    supabaseUser?.user_metadata?.role as string | undefined,
+    supabaseUser?.role !== "authenticated" ? (supabaseUser?.role as string | undefined) : undefined
   );
 
   const sidebarNickname = backendUser?.nickname?.trim() || backendUser?.fullName?.trim() || displayName;
